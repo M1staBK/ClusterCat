@@ -157,9 +157,9 @@ fun GrimoireModal(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 14.dp, end = 64.dp)
-                        .zIndex(1f),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        .padding(start = 10.dp, end = 58.dp)
+                        .zIndex(4f),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.Bottom,
                 ) {
                     GrimoireBookmarkTab(

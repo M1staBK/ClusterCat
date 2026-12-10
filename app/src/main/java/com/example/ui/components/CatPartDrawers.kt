@@ -232,7 +232,7 @@ internal fun DrawScope.drawWingPart(
                 drawPath(leaf, InkBlack, style = inkStroke(inkWidth * 0.85f))
             }
 
-            else -> { // wing_phoenix (solar plumes)
+            "wing_phoenix" -> { // solar plumes
                 for (dir in listOf(-1f, 1f)) {
                     val plume = Path().apply {
                         moveTo(cx + dir * 20f * scale, cy - 4f * scale)
@@ -249,6 +249,8 @@ internal fun DrawScope.drawWingPart(
                     drawCircle(accent, radius = 6f * scale, center = Offset(cx + dir * 48f * scale, cy - 12f * scale))
                 }
             }
+
+            else -> drawExtraWing(wingId, cx, cy, scale, primary, accent, inkWidth)
         }
     }
 }
@@ -334,11 +336,12 @@ internal fun DrawScope.drawBodyPart(
             drawRect(accent, Offset(cx - 26f * scale, cy - 20f * scale), Size(52f * scale, 9f * scale))
             drawRect(InkBlack, Offset(cx - 26f * scale, cy - 20f * scale), Size(52f * scale, 9f * scale), style = Stroke(inkWidth * 0.8f))
         }
-        else -> { // body_astral
+        "body_astral" -> {
             drawCircle(accent, radius = 5f * scale, center = Offset(cx - 11f * scale, cy - 5f * scale))
             drawCircle(accent, radius = 3.5f * scale, center = Offset(cx + 10f * scale, cy + 4f * scale))
             drawCircle(ParchmentCream, radius = 2.2f * scale, center = Offset(cx + 4f * scale, cy - 11f * scale))
         }
+        else -> drawExtraBodyPattern(bodyId, cx, cy, scale, primary, accent, inkWidth)
     }
 
     drawPath(bodyPath, InkBlack, style = inkStroke(inkWidth))
@@ -520,5 +523,6 @@ internal fun DrawScope.drawHeadPart(
             drawOval(InkBlack, Offset(cx - 12f * scale, cy - r * 1.68f), Size(13f * scale, 8f * scale), style = Stroke(inkWidth * 0.7f))
             drawOval(InkBlack, Offset(cx, cy - r * 1.72f), Size(13f * scale, 8f * scale), style = Stroke(inkWidth * 0.7f))
         }
+        else -> drawExtraHeadAccessory(headId, cx, cy, scale, r, primary, accent, inkWidth)
     }
 }

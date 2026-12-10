@@ -253,18 +253,20 @@ fun GrimoireBookmarkTab(
                 )
             }
             .clickable(role = Role.Tab, onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 8.dp),
-        contentAlignment = Alignment.BottomCenter,
+            // Keep the label in the upper part of the ribbon so the page sheet can never cover it
+            .padding(start = 2.dp, end = 2.dp, top = 12.dp, bottom = 16.dp),
+        contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge.copy(
                 color = InkBlack,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                fontSize = 13.sp,
+                fontSize = 12.sp,
             ),
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            softWrap = false,
+            overflow = TextOverflow.Clip,
         )
     }
 }

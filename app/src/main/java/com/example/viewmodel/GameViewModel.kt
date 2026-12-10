@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
@@ -36,7 +37,11 @@ class GameViewModel(
         const val TAG = "ClustercatVM"
         const val STOP_TIMEOUT_MS = 5000L
         const val MAX_EGG_SLOTS = 4
+        const val BANNER_MS = 3500L
+        const val CELEBRATION_MS = 4500L
     }
+
+    private var nestFullWarned = false
 
     val profileState: StateFlow<UiState<PlayerProfile?>> = repository.observeProfile(currentUserId)
         .map<PlayerProfile?, UiState<PlayerProfile?>> { UiState.Success(it) }
@@ -100,17 +105,71 @@ class GameViewModel(
                 }
         }
 
-        // Smooth 500ms clock tick for egg countdowns and auto-breeding
+        // Status banners fade away on their own after a few seconds
+        viewModelScope.launch {
+            _statusBanner.collectLatest { message ->
+                if (message != null) {
+                    delay(BANNER_MS)
+                    _statusBanner.value = null
+                }
+            }
+        }
+
+        // Smooth 500ms clock tick for egg countdowns, auto-hatching and auto-breeding
         viewModelScope.launch {
             var ticks = 0
             while (isActive) {
                 delay(500L)
                 _nowEpochMs.value = System.currentTimeMillis()
                 ticks++
-                if (ticks % 28 == 0) { // Every 14 seconds try passive egg lay if slots open
+                tryAutoHatch()
+                if (ticks % 14 == 0) { // Every 7 seconds try a passive egg lay if slots are open
                     tryAutoBreedEgg()
                 }
             }
+        }
+    }
+
+    /** Hatches any finished egg on its own (one per tick) as long as the nest has room. */
+    private suspend fun tryAutoHatch() {
+        val profile = (profileState.value as? UiState.Success)?.data ?: return
+        val cats = (catsState.value as? UiState.Success)?.data ?: return
+        val eggs = (eggsState.value as? UiState.Success)?.data ?: return
+        val now = _nowEpochMs.value
+        val readyEgg = eggs
+            .filter { now >= it.readyAtEpochMs }
+            .minByOrNull { it.slotIndex } ?: return
+
+        if (cats.size >= profile.nestCapacity) {
+            if (!nestFullWarned) {
+                nestFullWarned = true
+                _statusBanner.value = "Nest full (${cats.size}/${profile.nestCapacity})! Eggs are waiting. Yeet a cat or upgrade the Cozy Cat Tree."
+            }
+            return
+        }
+        nestFullWarned = false
+
+        val maxGen = cats.maxOfOrNull { it.generation } ?: 1
+        repository.hatchEgg(currentUserId, readyEgg, profile, maxGen)
+            .onSuccess { outcome -> announceHatch(outcome) }
+            .onFailure { Log.w(TAG, "Auto-hatch skipped: ${it.message}") }
+    }
+
+    private fun announceHatch(outcome: HatchOutcome) {
+        audioEngine.playHatchPop()
+        val rarity = MutationRarity.fromRaw(outcome.cat.rarity)
+        val special = outcome.newlyCompletedSetIds.isNotEmpty() || rarity.rank >= MutationRarity.RARE.rank
+        if (special) {
+            _hatchCelebration.value = outcome
+            viewModelScope.launch {
+                delay(CELEBRATION_MS)
+                if (_hatchCelebration.value === outcome) _hatchCelebration.value = null
+            }
+        } else {
+            val extra = if (outcome.newlyDiscoveredParts.isNotEmpty()) {
+                " (+${outcome.newlyDiscoveredParts.size} new part${if (outcome.newlyDiscoveredParts.size > 1) "s" else ""})"
+            } else ""
+            _statusBanner.value = "Hatched ${outcome.cat.name}!$extra"
         }
     }
 
@@ -175,10 +234,7 @@ class GameViewModel(
         val maxGen = cats.maxOfOrNull { it.generation } ?: 1
         viewModelScope.launch {
             repository.hatchEgg(currentUserId, egg, profile, maxGen)
-                .onSuccess { outcome ->
-                    audioEngine.playHatchPop()
-                    _hatchCelebration.value = outcome
-                }
+                .onSuccess { outcome -> announceHatch(outcome) }
                 .onFailure { _statusBanner.value = it.message ?: "Could not hatch egg" }
         }
     }
@@ -336,10 +392,10 @@ class GameViewModel(
             r == MutationRarity.LEGENDARY || r == MutationRarity.CURSED
         }
         return when (cheevoId) {
-            "hatch_1", "hatch_10", "hatch_30" -> profile.totalHatched
+            "hatch_1", "hatch_10", "hatch_30", "hatch_100" -> profile.totalHatched
             "void_5", "void_20" -> profile.totalSacrificed
-            "parts_6", "parts_18", "parts_36" -> profile.discoveredPartIds.distinct().size
-            "set_1", "set_5" -> completedSetsCount
+            "parts_6", "parts_18", "parts_36", "parts_48" -> profile.discoveredPartIds.distinct().size
+            "set_1", "set_5", "set_10", "set_20" -> completedSetsCount
             "rarity_legendary" -> if (hasHighRarity) 1 else 0
             "streak_3" -> profile.dailyStreak
             else -> 0

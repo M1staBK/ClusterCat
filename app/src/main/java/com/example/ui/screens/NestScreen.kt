@@ -1,6 +1,15 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -43,6 +52,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -53,6 +63,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,6 +72,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
+import kotlin.random.Random
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -122,6 +145,7 @@ fun NestScreen(
     val soupModeActive by viewModel.soupModeActive.collectAsStateWithLifecycle()
     val soupSelectedIds by viewModel.soupSelectedIds.collectAsStateWithLifecycle()
     val musicEnabled by viewModel.audioEngine.musicEnabled.collectAsStateWithLifecycle()
+    val trackName by viewModel.audioEngine.currentTrackName.collectAsStateWithLifecycle()
 
     var showGrimoire by remember { mutableStateOf<GrimoireTab?>(null) }
     var showDailyDialog by remember { mutableStateOf(false) }
@@ -187,8 +211,10 @@ fun NestScreen(
                             profile = profile,
                             catCount = cats.size,
                             musicEnabled = musicEnabled,
+                            trackName = trackName,
                             dailyAvailable = dailyAvailable,
                             onToggleMusic = { viewModel.audioEngine.setMusicEnabled(!musicEnabled) },
+                            onNextTrack = { viewModel.audioEngine.nextTrack() },
                             onOpenDaily = { showDailyDialog = true },
                         )
 
@@ -243,6 +269,7 @@ fun NestScreen(
                         EggIncubatorBar(
                             eggs = eggs,
                             nowEpochMs = nowEpochMs,
+                            nestFull = cats.size >= profile.nestCapacity,
                             onEggTap = { viewModel.onEggTapped(it) },
                             onRushEgg = { viewModel.rushEgg(it) },
                             onLayEgg = { viewModel.layEggNow() },
@@ -319,8 +346,10 @@ private fun TopHudBar(
     profile: PlayerProfile,
     catCount: Int,
     musicEnabled: Boolean,
+    trackName: String,
     dailyAvailable: Boolean,
     onToggleMusic: () -> Unit,
+    onNextTrack: () -> Unit,
     onOpenDaily: () -> Unit,
 ) {
     Column(
@@ -360,6 +389,18 @@ private fun TopHudBar(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         EqualizerBars(active = musicEnabled)
+                    }
+                }
+
+                Surface(
+                    onClick = onNextTrack,
+                    shape = CircleShape,
+                    color = ParchmentWarm,
+                    border = BorderStroke(2.dp, InkBlack),
+                    modifier = Modifier.size(42.dp).testTag("next_track_button"),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.SkipNext, contentDescription = "Next song", tint = InkBlack)
                     }
                 }
 
@@ -412,7 +453,7 @@ private fun TopHudBar(
                 border = BorderStroke(1.5.dp, InkBlack),
             ) {
                 Text(
-                    text = stringResource(R.string.saved_badge),
+                    text = if (musicEnabled) "\u266A $trackName" else stringResource(R.string.saved_badge),
                     style = MaterialTheme.typography.labelSmall.copy(
                         color = MintProgressFill,
                     ),
@@ -538,69 +579,165 @@ private fun NestPlayfield(
             }
         } else {
             val spriteSize = 86.dp
+            val density = LocalDensity.current
+            val fieldWpx = with(density) { fieldW.toPx() }
+            val fieldHpx = with(density) { fieldH.toPx() }
+            val spritePx = with(density) { spriteSize.toPx() }
             cats.forEachIndexed { index, cat ->
-                val rarity = MutationRarity.fromRaw(cat.rarity)
-                val selectedForSoup = cat.id in soupSelectedIds
-                // Deterministic organic nest placement blended with saved posX/posY
-                val normX = cat.posX.toFloat().coerceIn(0.16f, 0.84f)
-                val normY = cat.posY.toFloat().coerceIn(0.18f, 0.80f)
-                val xDp = (fieldW - spriteSize) * normX
-                val yDp = (fieldH - spriteSize - 18.dp) * normY
-
-                Column(
-                    modifier = Modifier
-                        .offset(x = xDp, y = yDp)
-                        .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(16.dp))
-                        .then(
-                            if (selectedForSoup) {
-                                Modifier
-                                    .background(VoidMagenta.copy(alpha = 0.35f))
-                                    .border(2.5.dp, GoldCompleted, RoundedCornerShape(16.dp))
-                            } else {
-                                Modifier
-                            }
-                        )
-                        .clickable { onCatTap(cat) }
-                        .padding(2.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Box {
-                        CatSprite(
-                            headId = cat.headId,
-                            bodyId = cat.bodyId,
-                            wingId = cat.wingId,
-                            rarity = rarity,
-                            size = spriteSize,
-                            phaseOffsetMs = index * 317,
-                        )
-                        if (cat.pinned) {
-                            Icon(
-                                imageVector = Icons.Default.Favorite,
-                                contentDescription = "Favorited",
-                                tint = RarityCursed,
-                                modifier = Modifier
-                                    .size(18.dp)
-                                    .align(Alignment.TopEnd)
-                                    .background(ParchmentCream, CircleShape)
-                                    .padding(2.dp),
-                            )
-                        }
-                    }
-                    Surface(
-                        color = HudPillDark.copy(alpha = 0.78f),
-                        shape = RoundedCornerShape(50),
-                    ) {
-                        Text(
-                            text = cat.name,
-                            style = MaterialTheme.typography.labelSmall.copy(color = ParchmentCream, fontSize = 10.sp),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
-                        )
-                    }
-                }
+                WanderingCat(
+                    cat = cat,
+                    index = index,
+                    fieldWpx = fieldWpx,
+                    fieldHpx = fieldHpx,
+                    spriteSize = spriteSize,
+                    spritePx = spritePx,
+                    paused = soupModeActive,
+                    selectedForSoup = cat.id in soupSelectedIds,
+                    onTap = { onCatTap(cat) },
+                )
             }
+        }
+    }
+}
+
+/**
+ * A cat that strolls around the nest on its own: it picks a spot, walks there with a little hop,
+ * faces the direction it is heading, then rests for a moment before wandering again.
+ */
+@Composable
+private fun WanderingCat(
+    cat: CatEntity,
+    index: Int,
+    fieldWpx: Float,
+    fieldHpx: Float,
+    spriteSize: androidx.compose.ui.unit.Dp,
+    spritePx: Float,
+    paused: Boolean,
+    selectedForSoup: Boolean,
+    onTap: () -> Unit,
+) {
+    val density = LocalDensity.current
+    val rarity = MutationRarity.fromRaw(cat.rarity)
+    val labelPx = with(density) { 18.dp.toPx() }
+
+    // Nest oval (same proportions as the nest that is drawn behind the cats)
+    val nestCx = fieldWpx * 0.5f
+    val nestCy = fieldHpx * 0.54f
+    val rangeX = fieldWpx * 0.45f * 0.78f
+    val rangeY = fieldHpx * 0.40f * 0.70f
+
+    val startX = (fieldWpx - spritePx) * cat.posX.toFloat().coerceIn(0.16f, 0.84f)
+    val startY = (fieldHpx - spritePx - labelPx) * cat.posY.toFloat().coerceIn(0.18f, 0.80f)
+    val posX = remember(cat.id, fieldWpx.toInt()) { Animatable(startX) }
+    val posY = remember(cat.id, fieldHpx.toInt()) { Animatable(startY) }
+    var facingLeft by remember(cat.id) { mutableStateOf(index % 2 == 0) }
+    var walking by remember(cat.id) { mutableStateOf(false) }
+
+    // Newly hatched cats pop into the nest
+    val pop = remember(cat.id) { Animatable(0.2f) }
+    LaunchedEffect(cat.id) {
+        pop.animateTo(1f, spring(dampingRatio = 0.42f, stiffness = Spring.StiffnessMediumLow))
+    }
+
+    // Little hop while walking
+    val hopTransition = rememberInfiniteTransition(label = "cat_hop_${cat.id}")
+    val hop by hopTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(300 + (index % 5) * 25, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "hop",
+    )
+    val hopDp = with(density) { 7.dp.toPx() }
+
+    LaunchedEffect(cat.id, paused, fieldWpx.toInt(), fieldHpx.toInt()) {
+        if (paused || fieldWpx <= 0f || fieldHpx <= 0f) {
+            walking = false
+            return@LaunchedEffect
+        }
+        delay(Random.nextLong(200L, 2200L))
+        while (true) {
+            val angle = Random.nextDouble() * 2.0 * PI
+            val radius = kotlin.math.sqrt(Random.nextDouble()).toFloat()
+            val targetX = (nestCx + cos(angle).toFloat() * rangeX * radius - spritePx / 2f)
+                .coerceIn(0f, (fieldWpx - spritePx).coerceAtLeast(0f))
+            val targetY = (nestCy + sin(angle).toFloat() * rangeY * radius - spritePx * 0.6f)
+                .coerceIn(0f, (fieldHpx - spritePx - labelPx).coerceAtLeast(0f))
+            val dx = targetX - posX.value
+            val dy = targetY - posY.value
+            if (abs(dx) > 4f) facingLeft = dx < 0f
+            val distanceDp = hypot(dx, dy) / density.density
+            val durationMs = (distanceDp / 38f * 1000f).toInt().coerceIn(900, 7000)
+            walking = true
+            val xJob = launch { posX.animateTo(targetX, tween(durationMs, easing = LinearEasing)) }
+            val yJob = launch { posY.animateTo(targetY, tween(durationMs, easing = LinearEasing)) }
+            xJob.join()
+            yJob.join()
+            walking = false
+            delay(Random.nextLong(1200L, 5200L))
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .offset { IntOffset(posX.value.toInt(), posY.value.toInt()) }
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(16.dp))
+            .then(
+                if (selectedForSoup) {
+                    Modifier
+                        .background(VoidMagenta.copy(alpha = 0.35f))
+                        .border(2.5.dp, GoldCompleted, RoundedCornerShape(16.dp))
+                } else {
+                    Modifier
+                }
+            )
+            .clickable(onClick = onTap)
+            .padding(2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            modifier = Modifier.graphicsLayer {
+                val p = pop.value
+                scaleX = (if (facingLeft) -1f else 1f) * p
+                scaleY = p
+                translationY = if (walking) -abs(kotlin.math.sin(hop * PI.toFloat())) * hopDp else 0f
+            },
+        ) {
+            CatSprite(
+                headId = cat.headId,
+                bodyId = cat.bodyId,
+                wingId = cat.wingId,
+                rarity = rarity,
+                size = spriteSize,
+                phaseOffsetMs = index * 317,
+            )
+            if (cat.pinned) {
+                Icon(
+                    imageVector = Icons.Default.Favorite,
+                    contentDescription = "Favorited",
+                    tint = RarityCursed,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .align(Alignment.TopEnd)
+                        .background(ParchmentCream, CircleShape)
+                        .padding(2.dp),
+                )
+            }
+        }
+        Surface(
+            color = HudPillDark.copy(alpha = 0.78f),
+            shape = RoundedCornerShape(50),
+        ) {
+            Text(
+                text = cat.name,
+                style = MaterialTheme.typography.labelSmall.copy(color = ParchmentCream, fontSize = 10.sp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+            )
         }
     }
 }
@@ -609,6 +746,7 @@ private fun NestPlayfield(
 private fun EggIncubatorBar(
     eggs: List<EggEntity>,
     nowEpochMs: Long,
+    nestFull: Boolean,
     onEggTap: (EggEntity) -> Unit,
     onRushEgg: (EggEntity) -> Unit,
     onLayEgg: () -> Unit,
@@ -667,7 +805,7 @@ private fun EggIncubatorBar(
                                 border = BorderStroke(1.5.dp, InkBlack),
                             ) {
                                 Text(
-                                    text = stringResource(R.string.hatch_ready),
+                                    text = if (nestFull) "Nest full" else stringResource(R.string.hatch_ready),
                                     style = MaterialTheme.typography.labelSmall.copy(color = InkBlack, fontWeight = FontWeight.Bold),
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 1.dp),
                                 )
