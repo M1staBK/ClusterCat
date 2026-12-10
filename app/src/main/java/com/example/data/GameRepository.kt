@@ -18,12 +18,14 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 import java.util.UUID
 import kotlin.random.Random
 
@@ -35,14 +37,18 @@ data class HatchOutcome(
 )
 
 class GameRepository(
-    private val db: FirebaseFirestore,
+    private val databaseId: String,
     private val auth: FirebaseAuth = Firebase.auth,
 ) {
     constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        )
+        context.applicationContext.getString(R.string.firestore_database_id)
     )
+
+    private val db: FirebaseFirestore by lazy {
+        FirebaseFirestore.getInstance(databaseId)
+    }
+
+    private suspend fun getDb(): FirebaseFirestore = withContext(Dispatchers.IO) { db }
 
     private fun requireUserId(): String {
         return auth.currentUser?.uid
@@ -56,9 +62,10 @@ class GameRepository(
     fun observeProfile(userId: String): Flow<Pair<PlayerProfile?, Boolean>> = flow {
         val uid = requireUserId()
         check(uid == userId) { "Signed-in user mismatch" }
+        val firestore = getDb()
         val path = "users/$uid"
         emitAll(
-            userDoc(uid).snapshots(MetadataChanges.INCLUDE)
+            firestore.collection("users").document(uid).snapshots(MetadataChanges.INCLUDE)
                 .map { snapshot ->
                     val profile = snapshot.toObject(
                         PlayerProfile::class.java,
@@ -83,9 +90,10 @@ class GameRepository(
     fun observeCats(userId: String): Flow<List<CatEntity>> = flow {
         val uid = requireUserId()
         check(uid == userId) { "Signed-in user mismatch" }
+        val firestore = getDb()
         val path = "users/$uid/cats"
         emitAll(
-            catsCol(uid).snapshots()
+            firestore.collection("users").document(uid).collection("cats").snapshots()
                 .map { snapshot ->
                     snapshot.toObjects(
                         CatEntity::class.java,
@@ -109,9 +117,10 @@ class GameRepository(
     fun observeEggs(userId: String): Flow<List<EggEntity>> = flow {
         val uid = requireUserId()
         check(uid == userId) { "Signed-in user mismatch" }
+        val firestore = getDb()
         val path = "users/$uid/eggs"
         emitAll(
-            eggsCol(uid).snapshots()
+            firestore.collection("users").document(uid).collection("eggs").snapshots()
                 .map { snapshot ->
                     snapshot.toObjects(
                         EggEntity::class.java,
@@ -137,7 +146,8 @@ class GameRepository(
         return try {
             val uid = requireUserId()
             check(uid == userId)
-            val existing = userDoc(uid).get().await()
+            val firestore = getDb()
+            val existing = firestore.collection("users").document(uid).get().await()
             if (existing.exists()) {
                 return Result.success(Unit)
             }

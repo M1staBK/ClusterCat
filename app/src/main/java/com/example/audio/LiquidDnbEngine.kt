@@ -66,6 +66,7 @@ class LiquidDnbEngine {
     private fun startMusicIfNeeded() {
         if (musicJob?.isActive == true) return
         musicJob = scope.launch {
+            delay(400L)
             var track: AudioTrack? = null
             try {
                 val minBufBytes = AudioTrack.getMinBufferSize(
@@ -291,7 +292,7 @@ class LiquidDnbEngine {
         }
     }
 
-    private fun emitOneShotPcm(pcm: ShortArray) {
+    private suspend fun emitOneShotPcm(pcm: ShortArray) {
         var track: AudioTrack? = null
         try {
             track = AudioTrack.Builder()
@@ -313,7 +314,7 @@ class LiquidDnbEngine {
                 .build()
             track.write(pcm, 0, pcm.size)
             track.play()
-            Thread.sleep((pcm.size * 1000L) / sampleRate + 30L)
+            delay((pcm.size * 1000L) / sampleRate + 30L)
         } catch (_: Throwable) {
         } finally {
             try {

@@ -18,6 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalContext
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.Lifecycle
@@ -40,8 +41,8 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 
@@ -132,6 +133,8 @@ fun ClustercatApp() {
     }
 
     LaunchedEffect(Unit) {
+        withFrameNanos { }
+        delay(350L)
         attemptAutoSignIn(
             context = context,
             credentialManager = credentialManager,
@@ -156,9 +159,8 @@ fun ClustercatApp() {
                             "APPLICATION_KEY missing from CreationExtras"
                         }
                         val databaseId = app.getString(R.string.firestore_database_id)
-                        val db = FirebaseFirestore.getInstance(databaseId)
                         GameViewModel(
-                            repository = GameRepository(db),
+                            repository = GameRepository(databaseId),
                             currentUserId = uid,
                             displayName = displayName,
                             audioEngine = audioEngine,

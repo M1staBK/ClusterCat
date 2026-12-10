@@ -102,6 +102,7 @@ fun CatSprite(
     }
 
     Canvas(modifier = modifier.size(size)) {
+        if (this.size.minDimension <= 0f) return@Canvas
         val baseScale = this.size.minDimension / 145f
         val cx = this.size.width * 0.5f
         val cy = this.size.height * 0.62f
@@ -150,6 +151,7 @@ fun CatHeadPortrait(
     size: Dp = 68.dp,
 ) {
     Canvas(modifier = modifier.size(size)) {
+        if (this.size.minDimension <= 0f) return@Canvas
         val cx = this.size.width * 0.5f
         val cy = this.size.height * 0.56f
         val baseScale = this.size.minDimension / 84f
@@ -215,6 +217,7 @@ fun EggSprite(
     )
 
     Canvas(modifier = modifier.size(size)) {
+        if (this.size.minDimension <= 0f) return@Canvas
         val cx = this.size.width * 0.5f
         val cy = this.size.height * 0.54f
         val w = this.size.width * 0.62f
@@ -295,6 +298,7 @@ fun VoidHoleSprite(
 
     Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.fillMaxSize()) {
+            if (this.size.minDimension <= 0f) return@Canvas
             val cx = this.size.width * 0.5f
             val cy = this.size.height * 0.55f
             val rx = this.size.width * 0.44f

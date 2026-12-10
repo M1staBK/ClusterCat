@@ -10,14 +10,10 @@ import com.example.R
 
 val FredokaFontFamily = FontFamily(
     Font(R.font.fredoka, FontWeight.Normal),
-    Font(R.font.fredoka, FontWeight.SemiBold),
-    Font(R.font.fredoka, FontWeight.Bold),
 )
 
 val NunitoFontFamily = FontFamily(
     Font(R.font.nunito, FontWeight.Normal),
-    Font(R.font.nunito, FontWeight.Medium),
-    Font(R.font.nunito, FontWeight.Bold),
 )
 
 val ClustercatTypography = Typography(
