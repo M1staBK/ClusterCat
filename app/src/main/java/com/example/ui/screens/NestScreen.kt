@@ -112,14 +112,11 @@ import com.example.viewmodel.GameViewModel
 @Composable
 fun NestScreen(
     viewModel: GameViewModel,
-    isOnline: Boolean,
-    onSignOut: () -> Unit,
 ) {
     val profileState by viewModel.profileState.collectAsStateWithLifecycle()
     val catsState by viewModel.catsState.collectAsStateWithLifecycle()
     val eggsState by viewModel.eggsState.collectAsStateWithLifecycle()
     val nowEpochMs by viewModel.nowEpochMs.collectAsStateWithLifecycle()
-    val pendingWrites by viewModel.hasPendingCloudWrites.collectAsStateWithLifecycle()
     val hatchCelebration by viewModel.hatchCelebration.collectAsStateWithLifecycle()
     val statusBanner by viewModel.statusBanner.collectAsStateWithLifecycle()
     val soupModeActive by viewModel.soupModeActive.collectAsStateWithLifecycle()
@@ -129,7 +126,6 @@ fun NestScreen(
     var showGrimoire by remember { mutableStateOf<GrimoireTab?>(null) }
     var showDailyDialog by remember { mutableStateOf(false) }
     var inspectedCat by remember { mutableStateOf<CatEntity?>(null) }
-    var showAccountSheet by remember { mutableStateOf(false) }
 
     Box(
         modifier = Modifier
@@ -159,7 +155,6 @@ fun NestScreen(
                         ) {
                             Text("Oops! Could not load your nest", style = MaterialTheme.typography.titleLarge)
                             Text(pState.message, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
-                            Button(onClick = onSignOut) { Text("Back to Sign-In") }
                         }
                     }
                 }
@@ -191,13 +186,10 @@ fun NestScreen(
                         TopHudBar(
                             profile = profile,
                             catCount = cats.size,
-                            isOnline = isOnline,
-                            pendingWrites = pendingWrites,
                             musicEnabled = musicEnabled,
                             dailyAvailable = dailyAvailable,
                             onToggleMusic = { viewModel.audioEngine.setMusicEnabled(!musicEnabled) },
                             onOpenDaily = { showDailyDialog = true },
-                            onOpenAccount = { showAccountSheet = true },
                         )
 
                         // Optional Soup Mode or Feedback Banner
@@ -303,20 +295,6 @@ fun NestScreen(
                         )
                     }
 
-                    // Account & Cloud Sync Modal
-                    if (showAccountSheet) {
-                        AccountSyncDialog(
-                            profile = profile,
-                            isOnline = isOnline,
-                            pendingWrites = pendingWrites,
-                            onSignOut = {
-                                showAccountSheet = false
-                                onSignOut()
-                            },
-                            onDismiss = { showAccountSheet = false },
-                        )
-                    }
-
                     // Hatch Celebration Overlay
                     AnimatedVisibility(
                         visible = hatchCelebration != null,
@@ -340,13 +318,10 @@ fun NestScreen(
 private fun TopHudBar(
     profile: PlayerProfile,
     catCount: Int,
-    isOnline: Boolean,
-    pendingWrites: Boolean,
     musicEnabled: Boolean,
     dailyAvailable: Boolean,
     onToggleMusic: () -> Unit,
     onOpenDaily: () -> Unit,
-    onOpenAccount: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -411,22 +386,6 @@ private fun TopHudBar(
                         )
                     }
                 }
-
-                Surface(
-                    onClick = onOpenAccount,
-                    shape = CircleShape,
-                    color = ParchmentCream,
-                    border = BorderStroke(2.dp, InkBlack),
-                    modifier = Modifier.size(42.dp).testTag("account_button"),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = if (isOnline) Icons.Default.CloudDone else Icons.Default.CloudOff,
-                            contentDescription = "Cloud Sync & Profile",
-                            tint = if (isOnline) InkBlack else RarityCursed,
-                        )
-                    }
-                }
             }
         }
 
@@ -453,12 +412,9 @@ private fun TopHudBar(
                 border = BorderStroke(1.5.dp, InkBlack),
             ) {
                 Text(
-                    text = when {
-                        !isOnline || pendingWrites -> stringResource(R.string.offline_badge)
-                        else -> stringResource(R.string.synced_badge)
-                    },
+                    text = stringResource(R.string.saved_badge),
                     style = MaterialTheme.typography.labelSmall.copy(
-                        color = if (!isOnline || pendingWrites) GoldCompleted else MintProgressFill,
+                        color = MintProgressFill,
                     ),
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                 )
@@ -1037,68 +993,6 @@ private fun HatchCelebrationDialog(
                     border = BorderStroke(2.dp, InkBlack),
                 ) {
                     Text("Welcome to the Nest!", fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AccountSyncDialog(
-    profile: PlayerProfile,
-    isOnline: Boolean,
-    pendingWrites: Boolean,
-    onSignOut: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    BackHandler { onDismiss() }
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.6f))
-            .clickable(onClick = onDismiss)
-            .padding(20.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        SketchyCard(
-            modifier = Modifier
-                .widthIn(max = 400.dp)
-                .clickable(enabled = false, onClick = {}),
-            containerColor = ParchmentCream,
-            cornerRadius = 20.dp,
-            shadowOffset = 5.dp,
-        ) {
-            Column(
-                modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("Cloud Save & Account", style = MaterialTheme.typography.titleLarge.copy(color = InkBlack))
-                    SketchyCloseButton(onClick = onDismiss)
-                }
-                Text("Keeper: ${profile.displayName}", style = MaterialTheme.typography.bodyLarge.copy(color = InkBlack))
-                Text(
-                    text = if (isOnline && !pendingWrites) {
-                        "Status: Synced with Google Cloud Firestore."
-                    } else {
-                        "Status: Offline mode active. All hatches, badges, and rewards are cached locally and will sync automatically when online."
-                    },
-                    style = MaterialTheme.typography.bodyMedium.copy(color = InkCharcoal),
-                )
-                Button(
-                    onClick = onSignOut,
-                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("sign_out_button"),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = RarityCursed, contentColor = ParchmentCream),
-                    border = BorderStroke(2.dp, InkBlack),
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Sign Out", fontWeight = FontWeight.Bold)
                 }
             }
         }

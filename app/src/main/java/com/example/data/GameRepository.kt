@@ -1,31 +1,18 @@
 package com.example.data
 
 import android.content.Context
-import com.example.R
+import android.util.Log
 import com.example.game.CatCatalog
 import com.example.game.CatEntity
 import com.example.game.CatGenetics
 import com.example.game.EggEntity
 import com.example.game.MutationRarity
 import com.example.game.PlayerProfile
-import com.google.firebase.Firebase
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.auth
-import com.google.firebase.firestore.DocumentSnapshot
-import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.FirebaseFirestoreException
-import com.google.firebase.firestore.MetadataChanges
-import com.google.firebase.firestore.snapshots
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.tasks.await
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.UUID
 import kotlin.random.Random
 
@@ -36,202 +23,127 @@ data class HatchOutcome(
     val bonusCatnipBills: Long,
 )
 
-class GameRepository(
-    private val databaseId: String,
-    private val auth: FirebaseAuth = Firebase.auth,
-) {
-    constructor(context: Context) : this(
-        context.applicationContext.getString(R.string.firestore_database_id)
-    )
+/**
+ * Local-only save. Everything lives in one JSON blob in SharedPreferences,
+ * so there is no account, network or cloud dependency.
+ */
+class GameRepository(context: Context) {
 
-    private val db: FirebaseFirestore by lazy {
-        FirebaseFirestore.getInstance(databaseId)
+    companion object {
+        const val LOCAL_USER_ID = "local_player"
+        private const val TAG = "GameRepository"
+        private const val PREFS_NAME = "clustercat_save"
+        private const val KEY_SAVE = "save_v1"
     }
 
-    private suspend fun getDb(): FirebaseFirestore = withContext(Dispatchers.IO) { db }
+    private val prefs = context.applicationContext
+        .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val lock = Any()
 
-    private fun requireUserId(): String {
-        return auth.currentUser?.uid
-            ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
+    private val profileFlow = MutableStateFlow<PlayerProfile?>(null)
+    private val catsFlow = MutableStateFlow<List<CatEntity>>(emptyList())
+    private val eggsFlow = MutableStateFlow<List<EggEntity>>(emptyList())
+
+    init {
+        load()
     }
 
-    private fun userDoc(uid: String) = db.collection("users").document(uid)
-    private fun catsCol(uid: String) = userDoc(uid).collection("cats")
-    private fun eggsCol(uid: String) = userDoc(uid).collection("eggs")
+    fun observeProfile(userId: String): Flow<PlayerProfile?> = profileFlow.asStateFlow()
 
-    fun observeProfile(userId: String): Flow<Pair<PlayerProfile?, Boolean>> = flow {
-        val uid = requireUserId()
-        check(uid == userId) { "Signed-in user mismatch" }
-        val firestore = getDb()
-        val path = "users/$uid"
-        emitAll(
-            firestore.collection("users").document(uid).snapshots(MetadataChanges.INCLUDE)
-                .map { snapshot ->
-                    val profile = snapshot.toObject(
-                        PlayerProfile::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    )
-                    profile to snapshot.metadata.hasPendingWrites()
-                }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
-                        handleFirestoreError(exceptionToLog, OperationType.GET, path)
-                    }
-                    throw error
-                }
-        )
-    }
+    fun observeCats(userId: String): Flow<List<CatEntity>> = catsFlow.asStateFlow()
 
-    fun observeCats(userId: String): Flow<List<CatEntity>> = flow {
-        val uid = requireUserId()
-        check(uid == userId) { "Signed-in user mismatch" }
-        val firestore = getDb()
-        val path = "users/$uid/cats"
-        emitAll(
-            firestore.collection("users").document(uid).collection("cats").snapshots()
-                .map { snapshot ->
-                    snapshot.toObjects(
-                        CatEntity::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    )
-                }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
-                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
-                    }
-                    throw error
-                }
-        )
-    }
+    fun observeEggs(userId: String): Flow<List<EggEntity>> = eggsFlow.asStateFlow()
 
-    fun observeEggs(userId: String): Flow<List<EggEntity>> = flow {
-        val uid = requireUserId()
-        check(uid == userId) { "Signed-in user mismatch" }
-        val firestore = getDb()
-        val path = "users/$uid/eggs"
-        emitAll(
-            firestore.collection("users").document(uid).collection("eggs").snapshots()
-                .map { snapshot ->
-                    snapshot.toObjects(
-                        EggEntity::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).sortedBy { it.slotIndex }
-                }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
-                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
-                    }
-                    throw error
-                }
-        )
-    }
+    // ---------------------------------------------------------------- storage
 
-    suspend fun ensureStarterNest(userId: String, rawDisplayName: String): Result<Unit> {
-        val docPath = "users/$userId"
-        return try {
-            val uid = requireUserId()
-            check(uid == userId)
-            val firestore = getDb()
-            val existing = firestore.collection("users").document(uid).get().await()
-            if (existing.exists()) {
-                return Result.success(Unit)
-            }
-            val safeName = rawDisplayName.trim().ifBlank { "Cat Keeper" }.take(50)
-            val now = System.currentTimeMillis()
-            val starterProfile = mapOf(
-                "userId" to uid,
-                "displayName" to safeName,
-                "whiskers" to 120L,
-                "catnipBills" to 3L,
-                "nestCapacity" to 12,
-                "totalHatched" to 0,
-                "totalSacrificed" to 0,
-                "dailyStreak" to 0,
-                "lastDailyClaimDay" to 0L,
-                "charmMutationLevel" to 0,
-                "charmSpeedLevel" to 0,
-                "charmCapacityLevel" to 0,
-                "charmWhiskersLevel" to 0,
-                "discoveredPartIds" to listOf("head_classic", "body_loaf", "wing_fluffy_tail", "head_sprout"),
-                "claimedCheevoIds" to emptyList<String>(),
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp(),
-            )
-
-            val cat1Id = "starter_cat_1_${UUID.randomUUID().toString().take(8)}"
-            val cat2Id = "starter_cat_2_${UUID.randomUUID().toString().take(8)}"
-            val egg1Id = "starter_egg_1_${UUID.randomUUID().toString().take(8)}"
-
-            val cat1 = mapOf(
-                "userId" to uid,
-                "name" to "Sir Biscuit",
-                "headId" to "head_classic",
-                "bodyId" to "body_loaf",
-                "wingId" to "wing_fluffy_tail",
-                "rarity" to MutationRarity.COMMON.name,
-                "generation" to 1,
-                "pinned" to false,
-                "posX" to 0.34,
-                "posY" to 0.48,
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp(),
-            )
-            val cat2 = mapOf(
-                "userId" to uid,
-                "name" to "Sproutling",
-                "headId" to "head_sprout",
-                "bodyId" to "body_loaf",
-                "wingId" to "wing_fluffy_tail",
-                "rarity" to MutationRarity.COMMON.name,
-                "generation" to 1,
-                "pinned" to false,
-                "posX" to 0.66,
-                "posY" to 0.54,
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp(),
-            )
-            val egg1 = mapOf(
-                "userId" to uid,
-                "slotIndex" to 0,
-                "rarity" to MutationRarity.UNCOMMON.name,
-                "headId" to "head_beanie",
-                "bodyId" to "body_hoodie",
-                "wingId" to "wing_fluffy_tail",
-                "durationSeconds" to 4L,
-                "readyAtEpochMs" to now + 3500L,
-                "soupBoosted" to false,
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp(),
-            )
-
-            db.runBatch { batch ->
-                batch.set(userDoc(uid), starterProfile)
-                batch.set(catsCol(uid).document(cat1Id), cat1)
-                batch.set(catsCol(uid).document(cat2Id), cat2)
-                batch.set(eggsCol(uid).document(egg1Id), egg1)
-            }.await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
+    private fun load() {
+        val raw = prefs.getString(KEY_SAVE, null) ?: return
+        try {
+            val root = JSONObject(raw)
+            profileFlow.value = root.optJSONObject("profile")?.toProfile()
+            catsFlow.value = root.optJSONArray("cats").toObjects { it.toCat() }
+            eggsFlow.value = root.optJSONArray("eggs").toObjects { it.toEgg() }
+                .sortedBy { it.slotIndex }
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, docPath)
-            Result.failure(e)
+            Log.e(TAG, "Could not read local save", e)
         }
+    }
+
+    private fun persist() {
+        val root = JSONObject().apply {
+            profileFlow.value?.let { put("profile", it.toJson()) }
+            put("cats", JSONArray(catsFlow.value.map { it.toJson() }))
+            put("eggs", JSONArray(eggsFlow.value.map { it.toJson() }))
+        }
+        prefs.edit().putString(KEY_SAVE, root.toString()).apply()
+    }
+
+    private inline fun <T> mutate(block: () -> T): Result<T> = try {
+        val result = synchronized(lock) {
+            val value = block()
+            persist()
+            value
+        }
+        Result.success(result)
+    } catch (e: Exception) {
+        Log.w(TAG, "Local write failed", e)
+        Result.failure(e)
+    }
+
+    private fun currentProfile(): PlayerProfile =
+        profileFlow.value ?: error("No save loaded yet")
+
+    private fun newEggId(prefix: String) =
+        "${prefix}_${UUID.randomUUID().toString().replace("-", "").take(14)}"
+
+    // ------------------------------------------------------------------ game
+
+    suspend fun ensureStarterNest(userId: String, rawDisplayName: String): Result<Unit> = mutate {
+        if (profileFlow.value != null) return@mutate
+        val safeName = rawDisplayName.trim().ifBlank { "Cat Keeper" }.take(50)
+        profileFlow.value = PlayerProfile(
+            id = userId,
+            userId = userId,
+            displayName = safeName,
+            discoveredPartIds = listOf("head_classic", "body_loaf", "wing_fluffy_tail", "head_sprout"),
+        )
+        catsFlow.value = listOf(
+            CatEntity(
+                id = newEggId("starter_cat_1"),
+                userId = userId,
+                name = "Sir Biscuit",
+                headId = "head_classic",
+                bodyId = "body_loaf",
+                wingId = "wing_fluffy_tail",
+                rarity = MutationRarity.COMMON.name,
+                posX = 0.34,
+                posY = 0.48,
+            ),
+            CatEntity(
+                id = newEggId("starter_cat_2"),
+                userId = userId,
+                name = "Sproutling",
+                headId = "head_sprout",
+                bodyId = "body_loaf",
+                wingId = "wing_fluffy_tail",
+                rarity = MutationRarity.COMMON.name,
+                posX = 0.66,
+                posY = 0.54,
+            ),
+        )
+        eggsFlow.value = listOf(
+            EggEntity(
+                id = newEggId("starter_egg_1"),
+                userId = userId,
+                slotIndex = 0,
+                rarity = MutationRarity.UNCOMMON.name,
+                headId = "head_beanie",
+                bodyId = "body_hoodie",
+                wingId = "wing_fluffy_tail",
+                durationSeconds = 4L,
+                readyAtEpochMs = System.currentTimeMillis() + 3500L,
+            )
+        )
     }
 
     suspend fun spawnEgg(
@@ -239,89 +151,40 @@ class GameRepository(
         slotIndex: Int,
         traits: CatGenetics.BredEggTraits,
         soupBoosted: Boolean = false,
-    ): Result<Unit> {
-        val eggId = "egg_${UUID.randomUUID().toString().replace("-", "").take(16)}"
-        val docPath = "users/$userId/eggs/$eggId"
-        return try {
-            val uid = requireUserId()
-            check(uid == userId)
-            require(slotIndex in 0..5) { "Invalid egg slotIndex" }
-            val now = System.currentTimeMillis()
-            val payload = mapOf(
-                "userId" to uid,
-                "slotIndex" to slotIndex,
-                "rarity" to traits.rarity.name,
-                "headId" to traits.headId.take(40),
-                "bodyId" to traits.bodyId.take(40),
-                "wingId" to traits.wingId.take(40),
-                "durationSeconds" to traits.durationSeconds.coerceIn(1L, 3600L),
-                "readyAtEpochMs" to now + traits.durationSeconds * 1000L,
-                "soupBoosted" to soupBoosted,
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp(),
-            )
-            eggsCol(uid).document(eggId).set(payload).await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, docPath)
-            Result.failure(e)
-        }
+    ): Result<Unit> = mutate {
+        require(slotIndex in 0..5) { "Invalid egg slotIndex" }
+        check(eggsFlow.value.none { it.slotIndex == slotIndex }) { "Egg slot already in use" }
+        val duration = traits.durationSeconds.coerceIn(1L, 3600L)
+        val egg = EggEntity(
+            id = newEggId("egg"),
+            userId = userId,
+            slotIndex = slotIndex,
+            rarity = traits.rarity.name,
+            headId = traits.headId.take(40),
+            bodyId = traits.bodyId.take(40),
+            wingId = traits.wingId.take(40),
+            durationSeconds = duration,
+            readyAtEpochMs = System.currentTimeMillis() + duration * 1000L,
+            soupBoosted = soupBoosted,
+        )
+        eggsFlow.value = (eggsFlow.value + egg).sortedBy { it.slotIndex }
     }
 
-    suspend fun rushEgg(userId: String, egg: EggEntity, profile: PlayerProfile): Result<Unit> {
-        val docPath = "users/$userId/eggs/${egg.id}"
-        return try {
-            val uid = requireUserId()
-            check(uid == userId)
-            require(egg.id.isNotBlank())
-            require(profile.catnipBills >= 1L) { "Not enough Catnip Bills" }
-
-            db.runBatch { batch ->
-                batch.update(
-                    eggsCol(uid).document(egg.id),
-                    mapOf(
-                        "readyAtEpochMs" to 0L,
-                        "updatedAt" to FieldValue.serverTimestamp(),
-                    )
-                )
-                batch.update(
-                    userDoc(uid),
-                    mapOf(
-                        "catnipBills" to (profile.catnipBills - 1L).coerceAtLeast(0L),
-                        "updatedAt" to FieldValue.serverTimestamp(),
-                    )
-                )
-            }.await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, docPath)
-            Result.failure(e)
+    suspend fun rushEgg(userId: String, egg: EggEntity, profile: PlayerProfile): Result<Unit> = mutate {
+        val p = currentProfile()
+        require(p.catnipBills >= 1L) { "Not enough Catnip Bills" }
+        require(eggsFlow.value.any { it.id == egg.id }) { "Egg no longer exists" }
+        eggsFlow.value = eggsFlow.value.map {
+            if (it.id == egg.id) it.copy(readyAtEpochMs = 0L) else it
         }
+        profileFlow.value = p.copy(catnipBills = (p.catnipBills - 1L).coerceAtLeast(0L))
     }
 
-    suspend fun warmEgg(userId: String, egg: EggEntity, reduceMs: Long = 1500L): Result<Unit> {
-        val docPath = "users/$userId/eggs/${egg.id}"
-        return try {
-            val uid = requireUserId()
-            check(uid == userId)
-            require(egg.id.isNotBlank())
-            val nextReady = (egg.readyAtEpochMs - reduceMs).coerceAtLeast(0L)
-            eggsCol(uid).document(egg.id).update(
-                mapOf(
-                    "readyAtEpochMs" to nextReady,
-                    "updatedAt" to FieldValue.serverTimestamp(),
-                )
-            ).await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, docPath)
-            Result.failure(e)
+    suspend fun warmEgg(userId: String, egg: EggEntity, reduceMs: Long = 1500L): Result<Unit> = mutate {
+        eggsFlow.value = eggsFlow.value.map {
+            if (it.id == egg.id) {
+                it.copy(readyAtEpochMs = (it.readyAtEpochMs - reduceMs).coerceAtLeast(0L))
+            } else it
         }
     }
 
@@ -330,123 +193,72 @@ class GameRepository(
         egg: EggEntity,
         profile: PlayerProfile,
         maxGeneration: Int,
-    ): Result<HatchOutcome> {
-        val catId = "cat_${UUID.randomUUID().toString().replace("-", "").take(16)}"
-        val docPath = "users/$userId/cats/$catId"
-        return try {
-            val uid = requireUserId()
-            check(uid == userId)
-            require(egg.id.isNotBlank())
+    ): Result<HatchOutcome> = mutate {
+        val p = currentProfile()
+        require(eggsFlow.value.any { it.id == egg.id }) { "Egg no longer exists" }
 
-            val catName = CatGenetics.generateName().take(40)
-            val posX = 0.22 + Random.nextDouble() * 0.56
-            val posY = 0.28 + Random.nextDouble() * 0.44
-            val gen = (maxGeneration + 1).coerceIn(1, 99999)
+        val cat = CatEntity(
+            id = newEggId("cat"),
+            userId = userId,
+            name = CatGenetics.generateName().take(40),
+            headId = egg.headId.take(40),
+            bodyId = egg.bodyId.take(40),
+            wingId = egg.wingId.take(40),
+            rarity = MutationRarity.fromRaw(egg.rarity).name,
+            generation = (maxGeneration + 1).coerceIn(1, 99999),
+            pinned = false,
+            posX = 0.22 + Random.nextDouble() * 0.56,
+            posY = 0.28 + Random.nextDouble() * 0.44,
+        )
 
-            val catPayload = mapOf(
-                "userId" to uid,
-                "name" to catName,
-                "headId" to egg.headId.take(40),
-                "bodyId" to egg.bodyId.take(40),
-                "wingId" to egg.wingId.take(40),
-                "rarity" to MutationRarity.fromRaw(egg.rarity).name,
-                "generation" to gen,
-                "pinned" to false,
-                "posX" to posX,
-                "posY" to posY,
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp(),
-            )
+        val oldSet = p.discoveredPartIds.toSet()
+        val newParts = listOf(egg.headId, egg.bodyId, egg.wingId)
+            .filter { it !in oldSet }
+            .distinct()
+        val updatedParts = (p.discoveredPartIds + newParts).distinct().take(150)
+        val updatedSet = updatedParts.toSet()
 
-            val oldSet = profile.discoveredPartIds.toSet()
-            val candidateParts = listOf(egg.headId, egg.bodyId, egg.wingId)
-            val newParts = candidateParts.filter { it !in oldSet }.distinct()
-            val updatedParts = (profile.discoveredPartIds + newParts).distinct().take(150)
-            val updatedSet = updatedParts.toSet()
-
-            val newlyCompletedSets = CatCatalog.sets.filter { set ->
-                val wasDone = set.headId in oldSet && set.bodyId in oldSet && set.wingId in oldSet
-                val isNowDone = set.headId in updatedSet && set.bodyId in updatedSet && set.wingId in updatedSet
-                !wasDone && isNowDone
-            }
-            val setBonusBills = newlyCompletedSets.sumOf { it.rewardBills }
-            val hatchWhiskers = 10L + (profile.charmWhiskersLevel * 3L)
-
-            db.runBatch { batch ->
-                batch.delete(eggsCol(uid).document(egg.id))
-                batch.set(catsCol(uid).document(catId), catPayload)
-                batch.update(
-                    userDoc(uid),
-                    mapOf(
-                        "whiskers" to (profile.whiskers + hatchWhiskers).coerceAtMost(100_000_000L),
-                        "catnipBills" to (profile.catnipBills + setBonusBills).coerceAtMost(1_000_000L),
-                        "totalHatched" to (profile.totalHatched + 1).coerceAtMost(10_000_000),
-                        "discoveredPartIds" to updatedParts,
-                        "updatedAt" to FieldValue.serverTimestamp(),
-                    )
-                )
-            }.await()
-
-            val createdCat = CatEntity(
-                id = catId,
-                userId = uid,
-                name = catName,
-                headId = egg.headId,
-                bodyId = egg.bodyId,
-                wingId = egg.wingId,
-                rarity = MutationRarity.fromRaw(egg.rarity).name,
-                generation = gen,
-                pinned = false,
-                posX = posX,
-                posY = posY,
-            )
-
-            Result.success(
-                HatchOutcome(
-                    cat = createdCat,
-                    newlyDiscoveredParts = newParts,
-                    newlyCompletedSetIds = newlyCompletedSets.map { it.id },
-                    bonusCatnipBills = setBonusBills,
-                )
-            )
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, docPath)
-            Result.failure(e)
+        val newlyCompletedSets = CatCatalog.sets.filter { set ->
+            val wasDone = set.headId in oldSet && set.bodyId in oldSet && set.wingId in oldSet
+            val isNowDone = set.headId in updatedSet && set.bodyId in updatedSet && set.wingId in updatedSet
+            !wasDone && isNowDone
         }
+        val setBonusBills = newlyCompletedSets.sumOf { it.rewardBills }
+        val hatchWhiskers = 10L + (p.charmWhiskersLevel * 3L)
+
+        eggsFlow.value = eggsFlow.value.filterNot { it.id == egg.id }
+        catsFlow.value = catsFlow.value + cat
+        profileFlow.value = p.copy(
+            whiskers = (p.whiskers + hatchWhiskers).coerceAtMost(100_000_000L),
+            catnipBills = (p.catnipBills + setBonusBills).coerceAtMost(1_000_000L),
+            totalHatched = (p.totalHatched + 1).coerceAtMost(10_000_000),
+            discoveredPartIds = updatedParts,
+        )
+
+        HatchOutcome(
+            cat = cat,
+            newlyDiscoveredParts = newParts,
+            newlyCompletedSetIds = newlyCompletedSets.map { it.id },
+            bonusCatnipBills = setBonusBills,
+        )
     }
 
-    suspend fun sacrificeCat(userId: String, cat: CatEntity, profile: PlayerProfile): Result<Long> {
-        val docPath = "users/$userId/cats/${cat.id}"
-        return try {
-            val uid = requireUserId()
-            check(uid == userId)
-            require(cat.id.isNotBlank())
-            require(!cat.pinned) { "Pinned cats cannot be sacrificed" }
+    suspend fun sacrificeCat(userId: String, cat: CatEntity, profile: PlayerProfile): Result<Long> = mutate {
+        val p = currentProfile()
+        val stored = catsFlow.value.firstOrNull { it.id == cat.id }
+            ?: error("Cat no longer exists")
+        require(!stored.pinned) { "Pinned cats cannot be sacrificed" }
 
-            val baseWhiskers = MutationRarity.fromRaw(cat.rarity).whiskerReward
-            val multiplier = 1.0 + (profile.charmWhiskersLevel * 0.15)
-            val earned = (baseWhiskers * multiplier).toLong().coerceAtLeast(10L)
+        val baseWhiskers = MutationRarity.fromRaw(stored.rarity).whiskerReward
+        val multiplier = 1.0 + (p.charmWhiskersLevel * 0.15)
+        val earned = (baseWhiskers * multiplier).toLong().coerceAtLeast(10L)
 
-            db.runBatch { batch ->
-                batch.delete(catsCol(uid).document(cat.id))
-                batch.update(
-                    userDoc(uid),
-                    mapOf(
-                        "whiskers" to (profile.whiskers + earned).coerceAtMost(100_000_000L),
-                        "totalSacrificed" to (profile.totalSacrificed + 1).coerceAtMost(10_000_000),
-                        "updatedAt" to FieldValue.serverTimestamp(),
-                    )
-                )
-            }.await()
-            Result.success(earned)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.DELETE, docPath)
-            Result.failure(e)
-        }
+        catsFlow.value = catsFlow.value.filterNot { it.id == cat.id }
+        profileFlow.value = p.copy(
+            whiskers = (p.whiskers + earned).coerceAtMost(100_000_000L),
+            totalSacrificed = (p.totalSacrificed + 1).coerceAtMost(10_000_000),
+        )
+        earned
     }
 
     suspend fun brewHairballSoup(
@@ -454,78 +266,49 @@ class GameRepository(
         sacrificedCats: List<CatEntity>,
         slotIndex: Int,
         profile: PlayerProfile,
-    ): Result<Unit> {
-        val eggId = "soup_egg_${UUID.randomUUID().toString().replace("-", "").take(14)}"
-        val docPath = "users/$userId/eggs/$eggId"
-        return try {
-            val uid = requireUserId()
-            check(uid == userId)
-            require(sacrificedCats.size == 3) { "Soup requires exactly 3 cats" }
-            require(sacrificedCats.none { it.pinned }) { "Pinned cats cannot enter Hairball Soup" }
-            require(slotIndex in 0..5)
+    ): Result<Unit> = mutate {
+        val p = currentProfile()
+        require(sacrificedCats.size == 3) { "Soup requires exactly 3 cats" }
+        require(sacrificedCats.none { it.pinned }) { "Pinned cats cannot enter Hairball Soup" }
+        require(slotIndex in 0..5)
+        val ids = sacrificedCats.map { it.id }.toSet()
+        require(catsFlow.value.count { it.id in ids } == 3) { "Some cats no longer exist" }
+        check(eggsFlow.value.none { it.slotIndex == slotIndex }) { "Egg slot already in use" }
 
-            val traits = CatGenetics.breedEgg(
-                nestCats = sacrificedCats,
-                mutationLevel = profile.charmMutationLevel,
-                speedLevel = profile.charmSpeedLevel,
-                soupBoosted = true,
-                guaranteedRarityFloor = MutationRarity.RARE,
-            )
-            val now = System.currentTimeMillis()
-            val eggPayload = mapOf(
-                "userId" to uid,
-                "slotIndex" to slotIndex,
-                "rarity" to traits.rarity.name,
-                "headId" to traits.headId.take(40),
-                "bodyId" to traits.bodyId.take(40),
-                "wingId" to traits.wingId.take(40),
-                "durationSeconds" to traits.durationSeconds.coerceIn(1L, 3600L),
-                "readyAtEpochMs" to now + traits.durationSeconds * 1000L,
-                "soupBoosted" to true,
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp(),
-            )
-            val bonusWhiskers = 45L + (profile.charmWhiskersLevel * 10L)
+        val traits = CatGenetics.breedEgg(
+            nestCats = sacrificedCats,
+            mutationLevel = p.charmMutationLevel,
+            speedLevel = p.charmSpeedLevel,
+            soupBoosted = true,
+            guaranteedRarityFloor = MutationRarity.RARE,
+        )
+        val duration = traits.durationSeconds.coerceIn(1L, 3600L)
+        val egg = EggEntity(
+            id = newEggId("soup_egg"),
+            userId = userId,
+            slotIndex = slotIndex,
+            rarity = traits.rarity.name,
+            headId = traits.headId.take(40),
+            bodyId = traits.bodyId.take(40),
+            wingId = traits.wingId.take(40),
+            durationSeconds = duration,
+            readyAtEpochMs = System.currentTimeMillis() + duration * 1000L,
+            soupBoosted = true,
+        )
+        val bonusWhiskers = 45L + (p.charmWhiskersLevel * 10L)
 
-            db.runBatch { batch ->
-                sacrificedCats.forEach { batch.delete(catsCol(uid).document(it.id)) }
-                batch.set(eggsCol(uid).document(eggId), eggPayload)
-                batch.update(
-                    userDoc(uid),
-                    mapOf(
-                        "whiskers" to (profile.whiskers + bonusWhiskers).coerceAtMost(100_000_000L),
-                        "totalSacrificed" to (profile.totalSacrificed + 3).coerceAtMost(10_000_000),
-                        "updatedAt" to FieldValue.serverTimestamp(),
-                    )
-                )
-            }.await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, docPath)
-            Result.failure(e)
-        }
+        catsFlow.value = catsFlow.value.filterNot { it.id in ids }
+        eggsFlow.value = (eggsFlow.value + egg).sortedBy { it.slotIndex }
+        profileFlow.value = p.copy(
+            whiskers = (p.whiskers + bonusWhiskers).coerceAtMost(100_000_000L),
+            totalSacrificed = (p.totalSacrificed + 3).coerceAtMost(10_000_000),
+        )
     }
 
-    suspend fun toggleCatPinned(userId: String, cat: CatEntity): Result<Unit> {
-        val docPath = "users/$userId/cats/${cat.id}"
-        return try {
-            val uid = requireUserId()
-            check(uid == userId)
-            require(cat.id.isNotBlank())
-            catsCol(uid).document(cat.id).update(
-                mapOf(
-                    "pinned" to !cat.pinned,
-                    "updatedAt" to FieldValue.serverTimestamp(),
-                )
-            ).await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, docPath)
-            Result.failure(e)
+    suspend fun toggleCatPinned(userId: String, cat: CatEntity): Result<Unit> = mutate {
+        val stored = catsFlow.value.firstOrNull { it.id == cat.id } ?: error("Cat no longer exists")
+        catsFlow.value = catsFlow.value.map {
+            if (it.id == stored.id) it.copy(pinned = !stored.pinned) else it
         }
     }
 
@@ -534,137 +317,204 @@ class GameRepository(
         profile: PlayerProfile,
         todayEpochDay: Long,
         freeEggSlot: Int?,
-    ): Result<Int> {
-        val docPath = "users/$userId"
-        return try {
-            val uid = requireUserId()
-            check(uid == userId)
-            require(todayEpochDay > profile.lastDailyClaimDay) { "Already claimed today" }
+    ): Result<Int> = mutate {
+        val p = currentProfile()
+        require(todayEpochDay > p.lastDailyClaimDay) { "Already claimed today" }
 
-            val nextStreak = if (profile.lastDailyClaimDay == todayEpochDay - 1L) {
-                (profile.dailyStreak + 1).coerceAtMost(36500)
-            } else {
-                1
-            }
-            val dayIndex = ((nextStreak - 1) % 7)
-            val reward = CatCatalog.dailyRewards[dayIndex]
-
-            db.runBatch { batch ->
-                batch.update(
-                    userDoc(uid),
-                    mapOf(
-                        "whiskers" to (profile.whiskers + reward.whiskers).coerceAtMost(100_000_000L),
-                        "catnipBills" to (profile.catnipBills + reward.catnipBills).coerceAtMost(1_000_000L),
-                        "dailyStreak" to nextStreak,
-                        "lastDailyClaimDay" to todayEpochDay,
-                        "updatedAt" to FieldValue.serverTimestamp(),
-                    )
-                )
-                if (reward.grantsMysteryEgg && freeEggSlot != null) {
-                    val traits = CatGenetics.breedEgg(
-                        nestCats = emptyList(),
-                        mutationLevel = profile.charmMutationLevel,
-                        speedLevel = profile.charmSpeedLevel,
-                        soupBoosted = true,
-                        guaranteedRarityFloor = MutationRarity.EPIC,
-                    )
-                    val eggId = "daily_egg_${UUID.randomUUID().toString().replace("-", "").take(14)}"
-                    batch.set(
-                        eggsCol(uid).document(eggId),
-                        mapOf(
-                            "userId" to uid,
-                            "slotIndex" to freeEggSlot.coerceIn(0, 5),
-                            "rarity" to traits.rarity.name,
-                            "headId" to traits.headId.take(40),
-                            "bodyId" to traits.bodyId.take(40),
-                            "wingId" to traits.wingId.take(40),
-                            "durationSeconds" to 3L,
-                            "readyAtEpochMs" to System.currentTimeMillis() + 3000L,
-                            "soupBoosted" to true,
-                            "createdAt" to FieldValue.serverTimestamp(),
-                            "updatedAt" to FieldValue.serverTimestamp(),
-                        )
-                    )
-                }
-            }.await()
-            Result.success(dayIndex + 1)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, docPath)
-            Result.failure(e)
+        val nextStreak = if (p.lastDailyClaimDay == todayEpochDay - 1L) {
+            (p.dailyStreak + 1).coerceAtMost(36500)
+        } else {
+            1
         }
-    }
+        val dayIndex = (nextStreak - 1) % 7
+        val reward = CatCatalog.dailyRewards[dayIndex]
 
-    suspend fun claimCheevo(userId: String, cheevoId: String, profile: PlayerProfile): Result<Unit> {
-        val docPath = "users/$userId"
-        return try {
-            val uid = requireUserId()
-            check(uid == userId)
-            val def = CatCatalog.cheevos.firstOrNull { it.id == cheevoId }
-                ?: error("Unknown cheevo: $cheevoId")
-            require(cheevoId !in profile.claimedCheevoIds) { "Already claimed" }
+        profileFlow.value = p.copy(
+            whiskers = (p.whiskers + reward.whiskers).coerceAtMost(100_000_000L),
+            catnipBills = (p.catnipBills + reward.catnipBills).coerceAtMost(1_000_000L),
+            dailyStreak = nextStreak,
+            lastDailyClaimDay = todayEpochDay,
+        )
 
-            val updatedClaimed = (profile.claimedCheevoIds + cheevoId).distinct().take(50)
-            userDoc(uid).update(
-                mapOf(
-                    "claimedCheevoIds" to updatedClaimed,
-                    "catnipBills" to (profile.catnipBills + def.rewardBills).coerceAtMost(1_000_000L),
-                    "whiskers" to (profile.whiskers + def.rewardWhiskers).coerceAtMost(100_000_000L),
-                    "updatedAt" to FieldValue.serverTimestamp(),
-                )
-            ).await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, docPath)
-            Result.failure(e)
-        }
-    }
-
-    suspend fun upgradeCharm(userId: String, charmId: String, profile: PlayerProfile): Result<Unit> {
-        val docPath = "users/$userId"
-        return try {
-            val uid = requireUserId()
-            check(uid == userId)
-            val def = CatCatalog.charms.firstOrNull { it.id == charmId }
-                ?: error("Unknown charm: $charmId")
-
-            val currentLevel = when (charmId) {
-                "mutation" -> profile.charmMutationLevel
-                "speed" -> profile.charmSpeedLevel
-                "capacity" -> profile.charmCapacityLevel
-                "whiskers" -> profile.charmWhiskersLevel
-                else -> error("Invalid charm")
-            }
-            require(currentLevel < def.maxLevel) { "Charm already maxed" }
-            val cost = def.baseCostWhiskers * (currentLevel + 1)
-            require(profile.whiskers >= cost) { "Not enough Whiskers" }
-
-            val fieldName = when (charmId) {
-                "mutation" -> "charmMutationLevel"
-                "speed" -> "charmSpeedLevel"
-                "capacity" -> "charmCapacityLevel"
-                else -> "charmWhiskersLevel"
-            }
-
-            val updates = mutableMapOf<String, Any>(
-                "whiskers" to (profile.whiskers - cost).coerceAtLeast(0L),
-                fieldName to (currentLevel + 1),
-                "updatedAt" to FieldValue.serverTimestamp(),
+        if (reward.grantsMysteryEgg && freeEggSlot != null &&
+            eggsFlow.value.none { it.slotIndex == freeEggSlot }
+        ) {
+            val traits = CatGenetics.breedEgg(
+                nestCats = emptyList(),
+                mutationLevel = p.charmMutationLevel,
+                speedLevel = p.charmSpeedLevel,
+                soupBoosted = true,
+                guaranteedRarityFloor = MutationRarity.EPIC,
             )
-            if (charmId == "capacity") {
-                updates["nestCapacity"] = (12 + (currentLevel + 1) * 2).coerceIn(10, 40)
-            }
+            val egg = EggEntity(
+                id = newEggId("daily_egg"),
+                userId = userId,
+                slotIndex = freeEggSlot.coerceIn(0, 5),
+                rarity = traits.rarity.name,
+                headId = traits.headId.take(40),
+                bodyId = traits.bodyId.take(40),
+                wingId = traits.wingId.take(40),
+                durationSeconds = 3L,
+                readyAtEpochMs = System.currentTimeMillis() + 3000L,
+                soupBoosted = true,
+            )
+            eggsFlow.value = (eggsFlow.value + egg).sortedBy { it.slotIndex }
+        }
+        dayIndex + 1
+    }
 
-            userDoc(uid).update(updates).await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, docPath)
-            Result.failure(e)
+    suspend fun claimCheevo(userId: String, cheevoId: String, profile: PlayerProfile): Result<Unit> = mutate {
+        val p = currentProfile()
+        val def = CatCatalog.cheevos.firstOrNull { it.id == cheevoId }
+            ?: error("Unknown cheevo: $cheevoId")
+        require(cheevoId !in p.claimedCheevoIds) { "Already claimed" }
+
+        profileFlow.value = p.copy(
+            claimedCheevoIds = (p.claimedCheevoIds + cheevoId).distinct().take(50),
+            catnipBills = (p.catnipBills + def.rewardBills).coerceAtMost(1_000_000L),
+            whiskers = (p.whiskers + def.rewardWhiskers).coerceAtMost(100_000_000L),
+        )
+    }
+
+    suspend fun upgradeCharm(userId: String, charmId: String, profile: PlayerProfile): Result<Unit> = mutate {
+        val p = currentProfile()
+        val def = CatCatalog.charms.firstOrNull { it.id == charmId }
+            ?: error("Unknown charm: $charmId")
+
+        val currentLevel = when (charmId) {
+            "mutation" -> p.charmMutationLevel
+            "speed" -> p.charmSpeedLevel
+            "capacity" -> p.charmCapacityLevel
+            "whiskers" -> p.charmWhiskersLevel
+            else -> error("Invalid charm")
+        }
+        require(currentLevel < def.maxLevel) { "Charm already maxed" }
+        val cost = def.baseCostWhiskers * (currentLevel + 1)
+        require(p.whiskers >= cost) { "Not enough Whiskers" }
+
+        val next = currentLevel + 1
+        val paid = p.copy(whiskers = (p.whiskers - cost).coerceAtLeast(0L))
+        profileFlow.value = when (charmId) {
+            "mutation" -> paid.copy(charmMutationLevel = next)
+            "speed" -> paid.copy(charmSpeedLevel = next)
+            "capacity" -> paid.copy(
+                charmCapacityLevel = next,
+                nestCapacity = (12 + next * 2).coerceIn(10, 40),
+            )
+            else -> paid.copy(charmWhiskersLevel = next)
         }
     }
+}
+
+// ------------------------------------------------------------- JSON helpers
+
+private fun <T> JSONArray?.toObjects(map: (JSONObject) -> T): List<T> {
+    if (this == null) return emptyList()
+    return (0 until length()).mapNotNull { optJSONObject(it)?.let(map) }
+}
+
+private fun JSONArray?.toStringList(): List<String> {
+    if (this == null) return emptyList()
+    return (0 until length()).map { getString(it) }
+}
+
+private fun PlayerProfile.toJson() = JSONObject().apply {
+    put("id", id)
+    put("userId", userId)
+    put("displayName", displayName)
+    put("whiskers", whiskers)
+    put("catnipBills", catnipBills)
+    put("nestCapacity", nestCapacity)
+    put("totalHatched", totalHatched)
+    put("totalSacrificed", totalSacrificed)
+    put("dailyStreak", dailyStreak)
+    put("lastDailyClaimDay", lastDailyClaimDay)
+    put("charmMutationLevel", charmMutationLevel)
+    put("charmSpeedLevel", charmSpeedLevel)
+    put("charmCapacityLevel", charmCapacityLevel)
+    put("charmWhiskersLevel", charmWhiskersLevel)
+    put("discoveredPartIds", JSONArray(discoveredPartIds))
+    put("claimedCheevoIds", JSONArray(claimedCheevoIds))
+}
+
+private fun JSONObject.toProfile(): PlayerProfile {
+    val d = PlayerProfile()
+    return PlayerProfile(
+        id = optString("id", d.id),
+        userId = optString("userId", d.userId),
+        displayName = optString("displayName", d.displayName),
+        whiskers = optLong("whiskers", d.whiskers),
+        catnipBills = optLong("catnipBills", d.catnipBills),
+        nestCapacity = optInt("nestCapacity", d.nestCapacity),
+        totalHatched = optInt("totalHatched", d.totalHatched),
+        totalSacrificed = optInt("totalSacrificed", d.totalSacrificed),
+        dailyStreak = optInt("dailyStreak", d.dailyStreak),
+        lastDailyClaimDay = optLong("lastDailyClaimDay", d.lastDailyClaimDay),
+        charmMutationLevel = optInt("charmMutationLevel", d.charmMutationLevel),
+        charmSpeedLevel = optInt("charmSpeedLevel", d.charmSpeedLevel),
+        charmCapacityLevel = optInt("charmCapacityLevel", d.charmCapacityLevel),
+        charmWhiskersLevel = optInt("charmWhiskersLevel", d.charmWhiskersLevel),
+        discoveredPartIds = optJSONArray("discoveredPartIds").toStringList(),
+        claimedCheevoIds = optJSONArray("claimedCheevoIds").toStringList(),
+    )
+}
+
+private fun CatEntity.toJson() = JSONObject().apply {
+    put("id", id)
+    put("userId", userId)
+    put("name", name)
+    put("headId", headId)
+    put("bodyId", bodyId)
+    put("wingId", wingId)
+    put("rarity", rarity)
+    put("generation", generation)
+    put("pinned", pinned)
+    put("posX", posX)
+    put("posY", posY)
+}
+
+private fun JSONObject.toCat(): CatEntity {
+    val d = CatEntity()
+    return CatEntity(
+        id = optString("id", d.id),
+        userId = optString("userId", d.userId),
+        name = optString("name", d.name),
+        headId = optString("headId", d.headId),
+        bodyId = optString("bodyId", d.bodyId),
+        wingId = optString("wingId", d.wingId),
+        rarity = optString("rarity", d.rarity),
+        generation = optInt("generation", d.generation),
+        pinned = optBoolean("pinned", d.pinned),
+        posX = optDouble("posX", d.posX),
+        posY = optDouble("posY", d.posY),
+    )
+}
+
+private fun EggEntity.toJson() = JSONObject().apply {
+    put("id", id)
+    put("userId", userId)
+    put("slotIndex", slotIndex)
+    put("rarity", rarity)
+    put("headId", headId)
+    put("bodyId", bodyId)
+    put("wingId", wingId)
+    put("durationSeconds", durationSeconds)
+    put("readyAtEpochMs", readyAtEpochMs)
+    put("soupBoosted", soupBoosted)
+}
+
+private fun JSONObject.toEgg(): EggEntity {
+    val d = EggEntity()
+    return EggEntity(
+        id = optString("id", d.id),
+        userId = optString("userId", d.userId),
+        slotIndex = optInt("slotIndex", d.slotIndex),
+        rarity = optString("rarity", d.rarity),
+        headId = optString("headId", d.headId),
+        bodyId = optString("bodyId", d.bodyId),
+        wingId = optString("wingId", d.wingId),
+        durationSeconds = optLong("durationSeconds", d.durationSeconds),
+        readyAtEpochMs = optLong("readyAtEpochMs", d.readyAtEpochMs),
+        soupBoosted = optBoolean("soupBoosted", d.soupBoosted),
+    )
 }

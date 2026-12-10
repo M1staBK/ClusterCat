@@ -13,7 +13,6 @@ import com.example.game.EggEntity
 import com.example.game.MutationRarity
 import com.example.game.PlayerProfile
 import com.example.game.UiState
-import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,18 +39,11 @@ class GameViewModel(
     }
 
     val profileState: StateFlow<UiState<PlayerProfile?>> = repository.observeProfile(currentUserId)
-        .map<Pair<PlayerProfile?, Boolean>, UiState<PlayerProfile?>> { (profile, pending) ->
-            _hasPendingCloudWrites.value = pending
-            UiState.Success(profile)
-        }
+        .map<PlayerProfile?, UiState<PlayerProfile?>> { UiState.Success(it) }
         .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            val rootError = firestoreError ?: error
-            Log.w(TAG, "Error observing profile", rootError)
-            emit(UiState.Error(rootError.message ?: "Failed to load cloud save"))
+            if (error is CancellationException) throw error
+            Log.w(TAG, "Error observing profile", error)
+            emit(UiState.Error(error.message ?: "Failed to load save"))
         }
         .stateIn(
             scope = viewModelScope,
@@ -62,13 +54,9 @@ class GameViewModel(
     val catsState: StateFlow<UiState<List<CatEntity>>> = repository.observeCats(currentUserId)
         .map<List<CatEntity>, UiState<List<CatEntity>>> { UiState.Success(it) }
         .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            val rootError = firestoreError ?: error
-            Log.w(TAG, "Error observing cats", rootError)
-            emit(UiState.Error(rootError.message ?: "Failed to load cats"))
+            if (error is CancellationException) throw error
+            Log.w(TAG, "Error observing cats", error)
+            emit(UiState.Error(error.message ?: "Failed to load cats"))
         }
         .stateIn(
             scope = viewModelScope,
@@ -79,22 +67,15 @@ class GameViewModel(
     val eggsState: StateFlow<UiState<List<EggEntity>>> = repository.observeEggs(currentUserId)
         .map<List<EggEntity>, UiState<List<EggEntity>>> { UiState.Success(it) }
         .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            val rootError = firestoreError ?: error
-            Log.w(TAG, "Error observing eggs", rootError)
-            emit(UiState.Error(rootError.message ?: "Failed to load eggs"))
+            if (error is CancellationException) throw error
+            Log.w(TAG, "Error observing eggs", error)
+            emit(UiState.Error(error.message ?: "Failed to load eggs"))
         }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
             initialValue = UiState.Loading,
         )
-
-    private val _hasPendingCloudWrites = MutableStateFlow(false)
-    val hasPendingCloudWrites: StateFlow<Boolean> = _hasPendingCloudWrites.asStateFlow()
 
     private val _nowEpochMs = MutableStateFlow(System.currentTimeMillis())
     val nowEpochMs: StateFlow<Long> = _nowEpochMs.asStateFlow()

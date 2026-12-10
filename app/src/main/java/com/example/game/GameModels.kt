@@ -1,15 +1,7 @@
 package com.example.game
 
-import androidx.annotation.Keep
-import com.google.firebase.Timestamp
-import com.google.firebase.firestore.DocumentId
-import com.google.firebase.firestore.IgnoreExtraProperties
-import com.google.firebase.firestore.ServerTimestamp
-
-@Keep
-@IgnoreExtraProperties
 data class PlayerProfile(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val displayName: String = "Cat Keeper",
     val whiskers: Long = 120L,
@@ -25,14 +17,10 @@ data class PlayerProfile(
     val charmWhiskersLevel: Int = 0,
     val discoveredPartIds: List<String> = emptyList(),
     val claimedCheevoIds: List<String> = emptyList(),
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null,
 )
 
-@Keep
-@IgnoreExtraProperties
 data class CatEntity(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val name: String = "Tabby",
     val headId: String = "head_classic",
@@ -43,14 +31,10 @@ data class CatEntity(
     val pinned: Boolean = false,
     val posX: Double = 0.5,
     val posY: Double = 0.5,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null,
 )
 
-@Keep
-@IgnoreExtraProperties
 data class EggEntity(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val slotIndex: Int = 0,
     val rarity: String = "COMMON",
@@ -60,8 +44,6 @@ data class EggEntity(
     val durationSeconds: Long = 5L,
     val readyAtEpochMs: Long = 0L,
     val soupBoosted: Boolean = false,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null,
 )
 
 sealed interface UiState<out T> {
