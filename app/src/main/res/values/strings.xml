@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">Clustercat</string>
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="sign_in_subtitle">Sync your mutated felines, Cat Grimoire, daily rewards, and achievement badges across devices—with full offline play.</string>
+    <string name="grimoire_title">CAT GRIMOIRE</string>
+    <string name="grimoire_subtitle">Breed the cats prophesized in each set.</string>
+    <string name="tab_sets">Sets</string>
+    <string name="tab_parts">Parts</string>
+    <string name="tab_cheevos">Cheevos</string>
+    <string name="tab_charms">Charms</string>
+    <string name="void_hole_label">THE VOID</string>
+    <string name="cauldron_label">HAIRBALL SOUP</string>
+    <string name="hatch_ready">Ready!</string>
+    <string name="daily_rewards_title">DAILY TREATS</string>
+    <string name="offline_badge">Offline • Queued for Sync</string>
+    <string name="synced_badge">Cloud Synced</string>
+</resources>

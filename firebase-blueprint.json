@@ -1,0 +1,253 @@
+{
+  "entities": {
+    "PlayerProfile": {
+      "title": "PlayerProfile",
+      "description": "Cloud save profile for a Clustercat player including currencies, streaks, discovered parts, achievement badges, and charm upgrades.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Player display name"
+        },
+        "whiskers": {
+          "type": "integer",
+          "description": "Primary feather-equivalent currency earned by sacrificing cats and hatching"
+        },
+        "catnipBills": {
+          "type": "integer",
+          "description": "Premium currency earned from daily rewards, sets, and achievements"
+        },
+        "nestCapacity": {
+          "type": "integer",
+          "description": "Maximum number of cats allowed in the nest"
+        },
+        "totalHatched": {
+          "type": "integer",
+          "description": "Lifetime hatched egg count"
+        },
+        "totalSacrificed": {
+          "type": "integer",
+          "description": "Lifetime cats sacrificed to The Void or Hairball Soup"
+        },
+        "dailyStreak": {
+          "type": "integer",
+          "description": "Consecutive daily reward streak"
+        },
+        "lastDailyClaimDay": {
+          "type": "integer",
+          "description": "UTC epoch day of the most recent daily reward claim"
+        },
+        "charmMutationLevel": {
+          "type": "integer",
+          "description": "Lucky Collar charm level boosting mutation odds"
+        },
+        "charmSpeedLevel": {
+          "type": "integer",
+          "description": "Warm Lamp charm level reducing egg incubation time"
+        },
+        "charmCapacityLevel": {
+          "type": "integer",
+          "description": "Cozy Basket charm level expanding nest capacity"
+        },
+        "charmWhiskersLevel": {
+          "type": "integer",
+          "description": "Golden Bell charm level increasing Whiskers rewards"
+        },
+        "discoveredPartIds": {
+          "type": "array",
+          "description": "IDs of cat heads, bodies, and wings/tails discovered in the Cat Grimoire"
+        },
+        "claimedCheevoIds": {
+          "type": "array",
+          "description": "IDs of achievement badges claimed by the player"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp written via FieldValue.serverTimestamp()"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp written via FieldValue.serverTimestamp()"
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "whiskers",
+        "catnipBills",
+        "nestCapacity",
+        "totalHatched",
+        "totalSacrificed",
+        "dailyStreak",
+        "lastDailyClaimDay",
+        "charmMutationLevel",
+        "charmSpeedLevel",
+        "charmCapacityLevel",
+        "charmWhiskersLevel",
+        "discoveredPartIds",
+        "claimedCheevoIds",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CatEntity": {
+      "title": "CatEntity",
+      "description": "A mutated feline currently living in the player's nest.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase UID"
+        },
+        "name": {
+          "type": "string",
+          "description": "Generated quirky feline name"
+        },
+        "headId": {
+          "type": "string",
+          "description": "Head mutation trait ID"
+        },
+        "bodyId": {
+          "type": "string",
+          "description": "Body mutation trait ID"
+        },
+        "wingId": {
+          "type": "string",
+          "description": "Wing or tail mutation trait ID"
+        },
+        "rarity": {
+          "type": "string",
+          "enum": ["COMMON", "UNCOMMON", "RARE", "EPIC", "LEGENDARY", "CURSED"],
+          "description": "Overall rarity tier of the cat"
+        },
+        "generation": {
+          "type": "integer",
+          "description": "Lineage generation number"
+        },
+        "pinned": {
+          "type": "boolean",
+          "description": "Whether the cat is protected from accidental sacrifice"
+        },
+        "posX": {
+          "type": "number",
+          "description": "Normalized X coordinate inside the nest"
+        },
+        "posY": {
+          "type": "number",
+          "description": "Normalized Y coordinate inside the nest"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp written via FieldValue.serverTimestamp()"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp written via FieldValue.serverTimestamp()"
+        }
+      },
+      "required": [
+        "userId",
+        "name",
+        "headId",
+        "bodyId",
+        "wingId",
+        "rarity",
+        "generation",
+        "pinned",
+        "posX",
+        "posY",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "EggEntity": {
+      "title": "EggEntity",
+      "description": "A strange feline egg incubating in a nest slot.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase UID"
+        },
+        "slotIndex": {
+          "type": "integer",
+          "description": "Nest egg slot index (0-3)"
+        },
+        "rarity": {
+          "type": "string",
+          "enum": ["COMMON", "UNCOMMON", "RARE", "EPIC", "LEGENDARY", "CURSED"],
+          "description": "Egg rarity tier"
+        },
+        "headId": {
+          "type": "string",
+          "description": "Inherited or mutated head trait ID"
+        },
+        "bodyId": {
+          "type": "string",
+          "description": "Inherited or mutated body trait ID"
+        },
+        "wingId": {
+          "type": "string",
+          "description": "Inherited or mutated wing/tail trait ID"
+        },
+        "durationSeconds": {
+          "type": "integer",
+          "description": "Total incubation duration in seconds"
+        },
+        "readyAtEpochMs": {
+          "type": "integer",
+          "description": "Epoch millisecond timestamp when egg finishes incubating"
+        },
+        "soupBoosted": {
+          "type": "boolean",
+          "description": "Whether the egg was brewed in the Hairball Soup cauldron"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp written via FieldValue.serverTimestamp()"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp written via FieldValue.serverTimestamp()"
+        }
+      },
+      "required": [
+        "userId",
+        "slotIndex",
+        "rarity",
+        "headId",
+        "bodyId",
+        "wingId",
+        "durationSeconds",
+        "readyAtEpochMs",
+        "soupBoosted",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/PlayerProfile" },
+      "description": "Per-user cloud save document"
+    },
+    "/users/{userId}/cats/{catId}": {
+      "schema": { "$ref": "#/entities/CatEntity" },
+      "description": "Active mutated cats in the player's nest"
+    },
+    "/users/{userId}/eggs/{eggId}": {
+      "schema": { "$ref": "#/entities/EggEntity" },
+      "description": "Strange eggs incubating in the player's nest"
+    }
+  }
+}

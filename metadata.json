@@ -1,0 +1,6 @@
+{
+  "name": "Clustercat",
+  "description": "Hatch mutated felines from strange eggs, breed rare cats, collect them in a virtual encyclopedia, and sync progress with Google Sign-In.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
