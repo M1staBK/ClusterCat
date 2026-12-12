@@ -24,6 +24,8 @@ val GoldCompleted = Color(0xFFF5C947)
 val GoldCompletedLight = Color(0xFFFFE588)
 val GoldGlow = Color(0xFFFFD84D)
 
+val YarnPink = Color(0xFFF0668F)
+val YarnPinkDark = Color(0xFFC93A6B)
 val CatnipGreen = Color(0xFF5DC472)
 val WhiskersCream = Color(0xFFF7E5B7)
 

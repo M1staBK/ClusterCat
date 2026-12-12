@@ -1,25 +1,17 @@
-ClusterCat GitHub Actions fix
+ClusterCat - update notes
 
-WHAT THIS PATCH DOES
-- Replaces the empty .github/workflows/main.yml with an Android debug APK build.
-- Removes .github/workflows/deno.yml because it currently fails by linting
-  firestore.test.js as Deno code, even though it uses Node.js process.env.
-
-IMPORTANT
-- This is a workflow-only patch. It does not change your game/app source files.
-- The workflow uses Gradle 9.3.1 directly because this repository currently
-  has gradle/wrapper/gradle-wrapper.properties but no gradlew script.
+WHAT CHANGED
+- Removed the Charms and Badges tabs/buttons from the home screen and Grimoire.
+- Eggs are laid automatically (about every 12s while a slot is free) but NEVER open
+  by themselves. A ready egg wobbles and waits until you tap it.
+- 12 genre sets x 6 cats = 72 cats. Every cat has its own matching hat/outfit/tail/fur,
+  so sets always match. Complete a set for Yarn.
+- New drawing system (fur patterns, outfits, hats, tails), better eggs.
+- Lobby room: new room scene + "Room" button to buy/change walls, floors, windows,
+  posters, corner furniture and rugs (paid with Whiskers).
+- Catnip Bills are now Yarn (new yarn icon).
+- Old saves keep Whiskers/Yarn/streak; cats start fresh (new species system).
 
 TERMUX
-1. Unzip this archive into the root of your existing ClusterCat repository.
-2. Open Termux in that repository folder.
-3. Run:
-     bash apply_fix.sh
-4. Then run the git commands printed by the script:
-     git status
-     git add .github/workflows/main.yml .github/workflows/deno.yml
-     git commit -m "ci: add Android debug APK build workflow"
-     git push origin main
-
-After the push, open the repository's Actions tab. A successful build will
-upload an artifact named ClusterCat-debug containing the APK.
+  unzip ClusterCat-update.zip   (into your repo folder, overwrite files)
+  git add -A && git commit -m "Cat sets, room customization, auto-laid eggs" && git push origin main

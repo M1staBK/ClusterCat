@@ -6,11 +6,10 @@ import androidx.lifecycle.viewModelScope
 import com.example.audio.LiquidDnbEngine
 import com.example.data.GameRepository
 import com.example.data.HatchOutcome
-import com.example.game.CatCatalog
 import com.example.game.CatEntity
 import com.example.game.CatGenetics
+import com.example.game.DecorSlot
 import com.example.game.EggEntity
-import com.example.game.MutationRarity
 import com.example.game.PlayerProfile
 import com.example.game.UiState
 import kotlinx.coroutines.CancellationException
@@ -20,7 +19,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
@@ -37,11 +35,9 @@ class GameViewModel(
         const val TAG = "ClustercatVM"
         const val STOP_TIMEOUT_MS = 5000L
         const val MAX_EGG_SLOTS = 4
-        const val BANNER_MS = 3500L
-        const val CELEBRATION_MS = 4500L
+        /** A new egg is laid by itself this often while there is a free slot. */
+        const val AUTO_LAY_INTERVAL_MS = 12_000L
     }
-
-    private var nestFullWarned = false
 
     val profileState: StateFlow<UiState<PlayerProfile?>> = repository.observeProfile(currentUserId)
         .map<PlayerProfile?, UiState<PlayerProfile?>> { UiState.Success(it) }
@@ -85,6 +81,10 @@ class GameViewModel(
     private val _nowEpochMs = MutableStateFlow(System.currentTimeMillis())
     val nowEpochMs: StateFlow<Long> = _nowEpochMs.asStateFlow()
 
+    /** When the next egg will be laid automatically (counts down only while a slot is free). */
+    private val _nextLayAtMs = MutableStateFlow(System.currentTimeMillis() + AUTO_LAY_INTERVAL_MS)
+    val nextLayAtMs: StateFlow<Long> = _nextLayAtMs.asStateFlow()
+
     private val _hatchCelebration = MutableStateFlow<HatchOutcome?>(null)
     val hatchCelebration: StateFlow<HatchOutcome?> = _hatchCelebration.asStateFlow()
 
@@ -105,112 +105,61 @@ class GameViewModel(
                 }
         }
 
-        // Status banners fade away on their own after a few seconds
+        // 500ms clock tick for egg countdowns. Eggs are laid by themselves, but they are
+        // NEVER opened by themselves: a ready egg waits until the player taps it.
         viewModelScope.launch {
-            _statusBanner.collectLatest { message ->
-                if (message != null) {
-                    delay(BANNER_MS)
-                    _statusBanner.value = null
-                }
-            }
-        }
-
-        // Smooth 500ms clock tick for egg countdowns, auto-hatching and auto-breeding
-        viewModelScope.launch {
-            var ticks = 0
             while (isActive) {
                 delay(500L)
-                _nowEpochMs.value = System.currentTimeMillis()
-                ticks++
-                tryAutoHatch()
-                if (ticks % 14 == 0) { // Every 7 seconds try a passive egg lay if slots are open
-                    tryAutoBreedEgg()
-                }
+                val now = System.currentTimeMillis()
+                _nowEpochMs.value = now
+                autoLayTick(now)
             }
         }
     }
 
-    /** Hatches any finished egg on its own (one per tick) as long as the nest has room. */
-    private suspend fun tryAutoHatch() {
+    private suspend fun autoLayTick(now: Long) {
         val profile = (profileState.value as? UiState.Success)?.data ?: return
         val cats = (catsState.value as? UiState.Success)?.data ?: return
         val eggs = (eggsState.value as? UiState.Success)?.data ?: return
-        val now = _nowEpochMs.value
-        val readyEgg = eggs
-            .filter { now >= it.readyAtEpochMs }
-            .minByOrNull { it.slotIndex } ?: return
-
-        if (cats.size >= profile.nestCapacity) {
-            if (!nestFullWarned) {
-                nestFullWarned = true
-                _statusBanner.value = "Nest full (${cats.size}/${profile.nestCapacity})! Eggs are waiting. Yeet a cat or upgrade the Cozy Cat Tree."
-            }
-            return
-        }
-        nestFullWarned = false
-
-        val maxGen = cats.maxOfOrNull { it.generation } ?: 1
-        repository.hatchEgg(currentUserId, readyEgg, profile, maxGen)
-            .onSuccess { outcome -> announceHatch(outcome) }
-            .onFailure { Log.w(TAG, "Auto-hatch skipped: ${it.message}") }
-    }
-
-    private fun announceHatch(outcome: HatchOutcome) {
-        audioEngine.playHatchPop()
-        val rarity = MutationRarity.fromRaw(outcome.cat.rarity)
-        val special = outcome.newlyCompletedSetIds.isNotEmpty() || rarity.rank >= MutationRarity.RARE.rank
-        if (special) {
-            _hatchCelebration.value = outcome
-            viewModelScope.launch {
-                delay(CELEBRATION_MS)
-                if (_hatchCelebration.value === outcome) _hatchCelebration.value = null
-            }
-        } else {
-            val extra = if (outcome.newlyDiscoveredParts.isNotEmpty()) {
-                " (+${outcome.newlyDiscoveredParts.size} new part${if (outcome.newlyDiscoveredParts.size > 1) "s" else ""})"
-            } else ""
-            _statusBanner.value = "Hatched ${outcome.cat.name}!$extra"
-        }
-    }
-
-    private suspend fun tryAutoBreedEgg() {
-        val profile = (profileState.value as? UiState.Success)?.data ?: return
-        val cats = (catsState.value as? UiState.Success)?.data ?: return
-        val eggs = (eggsState.value as? UiState.Success)?.data ?: return
-        if (cats.isEmpty() || eggs.size >= MAX_EGG_SLOTS) return
+        if (profile.id.isEmpty()) return
 
         val usedSlots = eggs.map { it.slotIndex }.toSet()
-        val freeSlot = (0 until MAX_EGG_SLOTS).firstOrNull { it !in usedSlots } ?: return
-        val traits = CatGenetics.breedEgg(
-            nestCats = cats,
-            mutationLevel = profile.charmMutationLevel,
-            speedLevel = profile.charmSpeedLevel,
-        )
-        repository.spawnEgg(currentUserId, freeSlot, traits)
+        val freeSlot = (0 until MAX_EGG_SLOTS).firstOrNull { it !in usedSlots }
+        if (freeSlot == null || cats.isEmpty()) {
+            // nest is full: hold the timer so a freed slot gets a full countdown again
+            _nextLayAtMs.value = now + AUTO_LAY_INTERVAL_MS
+            return
+        }
+        if (now < _nextLayAtMs.value) return
+
+        _nextLayAtMs.value = now + AUTO_LAY_INTERVAL_MS
+        layEggInSlot(freeSlot, cats, playSound = false)
     }
 
+    private suspend fun layEggInSlot(slot: Int, cats: List<CatEntity>, playSound: Boolean) {
+        if (playSound) audioEngine.playEggTap()
+        val traits = CatGenetics.breedEgg(nestCats = cats)
+        repository.spawnEgg(currentUserId, slot, traits)
+            .onFailure { _statusBanner.value = it.message ?: "Failed to lay egg" }
+    }
+
+    /** Optional shortcut: tap an empty egg slot to lay an egg right now instead of waiting. */
     fun layEggNow() {
-        val profile = (profileState.value as? UiState.Success)?.data ?: return
         val cats = (catsState.value as? UiState.Success)?.data ?: return
         val eggs = (eggsState.value as? UiState.Success)?.data ?: return
 
         val usedSlots = eggs.map { it.slotIndex }.toSet()
         val freeSlot = (0 until MAX_EGG_SLOTS).firstOrNull { it !in usedSlots }
         if (freeSlot == null) {
-            _statusBanner.value = "Egg nest is full! Hatch an egg first."
+            _statusBanner.value = "All egg slots are full! Open an egg first."
             return
         }
-
-        audioEngine.playEggTap()
-        viewModelScope.launch {
-            val traits = CatGenetics.breedEgg(
-                nestCats = cats,
-                mutationLevel = profile.charmMutationLevel,
-                speedLevel = profile.charmSpeedLevel,
-            )
-            repository.spawnEgg(currentUserId, freeSlot, traits)
-                .onFailure { _statusBanner.value = it.message ?: "Failed to lay egg" }
+        if (cats.isEmpty()) {
+            _statusBanner.value = "You need at least one cat to lay eggs."
+            return
         }
+        _nextLayAtMs.value = System.currentTimeMillis() + AUTO_LAY_INTERVAL_MS
+        viewModelScope.launch { layEggInSlot(freeSlot, cats, playSound = true) }
     }
 
     fun onEggTapped(egg: EggEntity) {
@@ -227,22 +176,25 @@ class GameViewModel(
         }
 
         if (cats.size >= profile.nestCapacity) {
-            _statusBanner.value = "Nest full (${cats.size}/${profile.nestCapacity})! Yeet a cat into The Void or upgrade Cozy Cat Tree."
+            _statusBanner.value = "Nest full (${cats.size}/${profile.nestCapacity})! Yeet a cat into The Void to make room."
             return
         }
 
         val maxGen = cats.maxOfOrNull { it.generation } ?: 1
         viewModelScope.launch {
             repository.hatchEgg(currentUserId, egg, profile, maxGen)
-                .onSuccess { outcome -> announceHatch(outcome) }
+                .onSuccess { outcome ->
+                    audioEngine.playHatchPop()
+                    _hatchCelebration.value = outcome
+                }
                 .onFailure { _statusBanner.value = it.message ?: "Could not hatch egg" }
         }
     }
 
     fun rushEgg(egg: EggEntity) {
         val profile = (profileState.value as? UiState.Success)?.data ?: return
-        if (profile.catnipBills < 1L) {
-            _statusBanner.value = "Need 1 Catnip Bill to instant-hatch!"
+        if (profile.yarn < 1L) {
+            _statusBanner.value = "Need 1 Yarn to finish an egg right now!"
             return
         }
         viewModelScope.launch {
@@ -347,27 +299,28 @@ class GameViewModel(
         }
     }
 
-    fun claimCheevo(cheevoId: String) {
-        val profile = (profileState.value as? UiState.Success)?.data ?: return
+    // ---------------------------------------------------------------- room
+
+    /** Tap an item in the Room editor: buys it first if it is still locked, then places it. */
+    fun selectRoomItem(itemId: String) {
         viewModelScope.launch {
-            repository.claimCheevo(currentUserId, cheevoId, profile)
-                .onSuccess {
-                    audioEngine.playRewardChime()
-                    _statusBanner.value = "Badge claimed!"
+            repository.selectRoomItem(itemId)
+                .onSuccess { spent ->
+                    if (spent > 0L) {
+                        audioEngine.playRewardChime()
+                        _statusBanner.value = "Bought for $spent Whiskers!"
+                    } else {
+                        audioEngine.playMeowChirp()
+                    }
                 }
-                .onFailure { _statusBanner.value = it.message ?: "Failed to claim badge" }
+                .onFailure { _statusBanner.value = it.message ?: "Could not change the room" }
         }
     }
 
-    fun upgradeCharm(charmId: String) {
-        val profile = (profileState.value as? UiState.Success)?.data ?: return
+    fun clearDecorSlot(slot: DecorSlot) {
         viewModelScope.launch {
-            repository.upgradeCharm(currentUserId, charmId, profile)
-                .onSuccess {
-                    audioEngine.playRewardChime()
-                    _statusBanner.value = "Charm upgraded!"
-                }
-                .onFailure { _statusBanner.value = it.message ?: "Could not upgrade charm" }
+            repository.clearDecorSlot(slot)
+                .onFailure { _statusBanner.value = it.message ?: "Could not change the room" }
         }
     }
 
@@ -377,29 +330,6 @@ class GameViewModel(
 
     fun dismissBanner() {
         _statusBanner.value = null
-    }
-
-    fun computeCheevoProgress(cheevoId: String, profile: PlayerProfile, cats: List<CatEntity>): Int {
-        val discoveredSet = profile.discoveredPartIds.toSet()
-        val completedSetsCount = CatCatalog.sets.count { set ->
-            set.headId in discoveredSet && set.bodyId in discoveredSet && set.wingId in discoveredSet
-        }
-        val hasHighRarity = cats.any {
-            val r = MutationRarity.fromRaw(it.rarity)
-            r == MutationRarity.LEGENDARY || r == MutationRarity.CURSED
-        } || profile.discoveredPartIds.any { partId ->
-            val r = CatCatalog.getPart(partId).rarity
-            r == MutationRarity.LEGENDARY || r == MutationRarity.CURSED
-        }
-        return when (cheevoId) {
-            "hatch_1", "hatch_10", "hatch_30", "hatch_100" -> profile.totalHatched
-            "void_5", "void_20" -> profile.totalSacrificed
-            "parts_6", "parts_18", "parts_36", "parts_48" -> profile.discoveredPartIds.distinct().size
-            "set_1", "set_5", "set_10", "set_20" -> completedSetsCount
-            "rarity_legendary" -> if (hasHighRarity) 1 else 0
-            "streak_3" -> profile.dailyStreak
-            else -> 0
-        }
     }
 
     fun canClaimDaily(profile: PlayerProfile): Boolean {

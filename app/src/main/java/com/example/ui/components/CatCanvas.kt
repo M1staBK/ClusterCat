@@ -13,7 +13,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -28,6 +31,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.game.CatCatalog
 import com.example.game.MutationRarity
 import com.example.ui.theme.GoldGlow
 import com.example.ui.theme.InkBlack
@@ -38,163 +42,162 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
+@Composable
+private fun rememberLoop(
+    animate: Boolean,
+    from: Float,
+    to: Float,
+    millis: Int,
+    label: String,
+): State<Float> {
+    val staticValue = remember { mutableFloatStateOf((from + to) * 0.5f) }
+    if (!animate) return staticValue
+    val transition = rememberInfiniteTransition(label = label)
+    return transition.animateFloat(
+        initialValue = from,
+        targetValue = to,
+        animationSpec = infiniteRepeatable(
+            animation = tween(millis, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = label,
+    )
+}
+
+@Composable
+private fun rememberBlink(animate: Boolean, phaseOffsetMs: Int): State<Float> {
+    val staticValue = remember { mutableFloatStateOf(0f) }
+    if (!animate) return staticValue
+    val transition = rememberInfiniteTransition(label = "blink")
+    val period = 3600 + (phaseOffsetMs % 900)
+    return transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(
+            animation = keyframes {
+                durationMillis = period
+                0f at 0
+                0f at 3200
+                1f at 3320
+                0f at 3460
+            },
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "blinkValue",
+    )
+}
+
 /**
- * Animated procedural hand-drawn mutated cat composed of Wing/Tail + Body + Head.
+ * A complete hand-drawn cat. Everything (hat, outfit, tail, fur) comes from the species so a
+ * cat always matches its set. Undiscovered cats can be shown as a flat [silhouette].
  */
 @Composable
 fun CatSprite(
-    headId: String,
-    bodyId: String,
-    wingId: String,
-    rarity: MutationRarity,
+    speciesId: String,
     modifier: Modifier = Modifier,
     size: Dp = 96.dp,
     phaseOffsetMs: Int = 0,
     animate: Boolean = true,
+    silhouette: Boolean = false,
+    showHalo: Boolean = true,
+    showShadow: Boolean = true,
 ) {
-    val transition = rememberInfiniteTransition(label = "cat_$phaseOffsetMs")
-    val breathe by if (animate) {
-        transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(1500 + (phaseOffsetMs % 400), easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "breathe",
-        )
-    } else {
-        androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(0.5f) }
-    }
+    val def = remember(speciesId) { CatCatalog.getCat(speciesId) }
+    val look = remember(def) { lookOf(def) }
+    val rarity = def.rarity
 
-    val flutter by if (animate) {
-        transition.animateFloat(
-            initialValue = -7f,
-            targetValue = 7f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(1100 + (phaseOffsetMs % 300), easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "flutter",
-        )
-    } else {
-        androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    }
+    val breathe by rememberLoop(animate, 0f, 1f, 1500 + (phaseOffsetMs % 400), "breathe")
+    val swing by rememberLoop(animate, -7f, 7f, 1200 + (phaseOffsetMs % 300), "tail")
 
-    val blink by if (animate) {
-        transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 0f,
-            animationSpec = infiniteRepeatable(
-                animation = keyframes {
-                    durationMillis = 3600 + (phaseOffsetMs % 900)
-                    0f at 0
-                    0f at 3200
-                    1f at 3320
-                    0f at 3460
-                },
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "blink",
-        )
-    } else {
-        androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    }
+    val blink by rememberBlink(animate, phaseOffsetMs)
 
     Canvas(modifier = modifier.size(size)) {
         if (this.size.minDimension <= 0f) return@Canvas
-        val baseScale = this.size.minDimension / 145f
-        val cx = this.size.width * 0.5f
-        val cy = this.size.height * 0.62f
-        val inkWidth = (3.2f * baseScale).coerceAtLeast(2.2f)
+        val m = fullCatMetrics(this.size.width, this.size.height)
+        val ox = m[0]; val oy = m[1]; val s = m[2]
 
-        // Subtle shadow on nest straw
-        drawOval(
-            color = InkBlack.copy(alpha = 0.24f),
-            topLeft = Offset(cx - 34f * baseScale, cy + 20f * baseScale),
-            size = Size(68f * baseScale, 16f * baseScale),
-        )
-
-        // Rare/Legendary shimmer halo
-        if (rarity.rank >= MutationRarity.RARE.rank) {
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(rarity.color.copy(alpha = 0.35f), Color.Transparent),
-                    center = Offset(cx, cy - 8f * baseScale),
-                    radius = 64f * baseScale,
-                ),
-                center = Offset(cx, cy - 8f * baseScale),
-                radius = 64f * baseScale,
+        if (showShadow) {
+            drawOval(
+                color = InkBlack.copy(alpha = if (silhouette) 0.10f else 0.22f),
+                topLeft = Offset(ox - 36f * s, oy + 27f * s),
+                size = Size(72f * s, 12f * s),
             )
         }
 
-        val scaleY = 1f + (breathe - 0.5f) * 0.06f
-        val scaleX = 1f - (breathe - 0.5f) * 0.04f
+        if (showHalo && !silhouette && rarity.rank >= MutationRarity.RARE.rank) {
+            val c = Offset(ox, oy - 26f * s)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(rarity.color.copy(alpha = 0.38f), Color.Transparent),
+                    center = c,
+                    radius = 74f * s,
+                ),
+                center = c,
+                radius = 74f * s,
+            )
+        }
 
-        scale(scaleX = scaleX, scaleY = scaleY, pivot = Offset(cx, cy + 20f * baseScale)) {
-            drawWingPart(wingId, cx, cy - 2f * baseScale, baseScale, flutter, inkWidth)
-            drawBodyPart(bodyId, cx, cy, baseScale, inkWidth)
-            drawHeadPart(headId, cx, cy - 30f * baseScale, baseScale, blink, inkWidth)
+        val sy = 1f + (breathe - 0.5f) * 0.05f
+        val sx = 1f - (breathe - 0.5f) * 0.035f
+        scale(scaleX = sx, scaleY = sy, pivot = Offset(ox, oy + 30f * s)) {
+            drawCatArt(
+                look = look,
+                ox = ox,
+                oy = oy,
+                s = s,
+                blink = blink,
+                tailSwing = if (silhouette) 0f else swing,
+                sil = if (silhouette) SilhouetteColor else null,
+            )
         }
     }
 }
 
 /**
- * Signature cat head portrait used in the Cat Grimoire Sets grid — mirrors the Clusterduck screenshot!
+ * Head portrait used on the set tiles in the Cat Grimoire (like the Clusterduck set grid).
  */
 @Composable
 fun CatHeadPortrait(
-    headId: String,
+    speciesId: String,
     discovered: Boolean,
     setCompleted: Boolean,
     modifier: Modifier = Modifier,
     size: Dp = 68.dp,
 ) {
-    Canvas(modifier = modifier.size(size)) {
-        if (this.size.minDimension <= 0f) return@Canvas
-        val cx = this.size.width * 0.5f
-        val cy = this.size.height * 0.56f
-        val baseScale = this.size.minDimension / 84f
-        val inkWidth = (2.8f * baseScale).coerceAtLeast(2f)
+    val def = remember(speciesId) { CatCatalog.getCat(speciesId) }
+    val look = remember(def) { lookOf(def) }
 
-        // Golden sunburst star behind completed sets (just like the Clusterduck screenshot!)
+    Canvas(modifier = modifier.size(size)) {
+        val box = this.size.minDimension
+        if (box <= 0f) return@Canvas
+        val cx = this.size.width * 0.5f
+        val cy = this.size.height * 0.52f
+
         if (setCompleted) {
             val points = 10
             val star = Path()
             for (i in 0 until points * 2) {
                 val angle = i * (PI / points) - PI / 2
-                val rad = if (i % 2 == 0) this.size.minDimension * 0.48f else this.size.minDimension * 0.36f
+                val rad = if (i % 2 == 0) box * 0.50f else box * 0.38f
                 val x = cx + cos(angle).toFloat() * rad
-                val y = cy - 4f * baseScale + sin(angle).toFloat() * rad
+                val y = cy + sin(angle).toFloat() * rad
                 if (i == 0) star.moveTo(x, y) else star.lineTo(x, y)
             }
             star.close()
             drawPath(star, GoldGlow.copy(alpha = 0.55f))
-            drawPath(star, GoldGlow, style = Stroke(2.2f * baseScale))
+            drawPath(star, GoldGlow, style = Stroke(2.2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
 
-        if (discovered) {
-            drawHeadPart(headId, cx, cy, baseScale, blinkFactor = 0f, inkWidth = inkWidth)
-        } else {
-            // Sketchy mystery silhouette
-            val r = 24f * baseScale
-            drawCircle(
-                color = InkBlack.copy(alpha = 0.14f),
-                radius = r,
-                center = Offset(cx, cy),
-            )
-            drawCircle(
-                color = InkBlack.copy(alpha = 0.4f),
-                radius = r,
-                center = Offset(cx, cy),
-                style = Stroke(inkWidth),
-            )
-        }
+        // head box in cat units: x -50..50, y -104..-4  (100 x 100)
+        val s = box / 108f
+        val pen = Pen(this, cx, cy + 54f * s, s, if (discovered) null else SilhouetteColor)
+        pen.drawHead(look, blink = 0f)
     }
 }
 
 /**
- * Hand-drawn Strange Feline Egg with wobble, crack progression, and ready sparkle.
+ * Hand-drawn mystery egg with wobble, crack progression and a ready sparkle.
+ * Eggs never open on their own: when [ready] they wobble and wait to be tapped.
  */
 @Composable
 fun EggSprite(
@@ -205,16 +208,8 @@ fun EggSprite(
     modifier: Modifier = Modifier,
     size: Dp = 64.dp,
 ) {
-    val transition = rememberInfiniteTransition(label = "egg")
-    val wobble by transition.animateFloat(
-        initialValue = if (ready) -8f else -2.5f,
-        targetValue = if (ready) 8f else 2.5f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(if (ready) 280 else 750, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "wobble",
-    )
+    val wobble by rememberLoop(true, if (ready) -8f else -2.5f, if (ready) 8f else 2.5f, if (ready) 280 else 750, "wobble")
+    val sparkle by rememberLoop(ready, 0f, 1f, 700, "sparkle")
 
     Canvas(modifier = modifier.size(size)) {
         if (this.size.minDimension <= 0f) return@Canvas
@@ -222,63 +217,107 @@ fun EggSprite(
         val cy = this.size.height * 0.54f
         val w = this.size.width * 0.62f
         val h = this.size.height * 0.76f
-        val inkWidth = (this.size.minDimension * 0.045f).coerceAtLeast(2.2f)
+        val ink = (this.size.minDimension * 0.045f).coerceAtLeast(2.2f)
 
-        val shellColor = when (rarity) {
-            MutationRarity.COMMON -> Color(0xFFF5ECD8)
-            MutationRarity.UNCOMMON -> Color(0xFFD4F5DD)
-            MutationRarity.RARE -> Color(0xFFCDE9FF)
-            MutationRarity.EPIC -> Color(0xFFEBD2FF)
-            MutationRarity.LEGENDARY -> Color(0xFFFFE79E)
-            MutationRarity.CURSED -> Color(0xFFFFC2D1)
+        val shell = when (rarity) {
+            MutationRarity.COMMON -> Color(0xFFF7EEDB)
+            MutationRarity.UNCOMMON -> Color(0xFFD9F6E0)
+            MutationRarity.RARE -> Color(0xFFD3EBFF)
+            MutationRarity.EPIC -> Color(0xFFEDD8FF)
+            MutationRarity.LEGENDARY -> Color(0xFFFFEBAA)
+            MutationRarity.CURSED -> Color(0xFFFFC9D6)
         }
 
         if (ready || soupBoosted) {
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(rarity.color.copy(alpha = 0.55f), Color.Transparent),
+                    colors = listOf(rarity.color.copy(alpha = 0.35f + 0.25f * sparkle), Color.Transparent),
                     center = Offset(cx, cy),
-                    radius = this.size.minDimension * 0.48f,
+                    radius = this.size.minDimension * 0.52f,
                 ),
                 center = Offset(cx, cy),
-                radius = this.size.minDimension * 0.48f,
+                radius = this.size.minDimension * 0.52f,
             )
         }
 
-        rotate(degrees = wobble, pivot = Offset(cx, cy + h * 0.35f)) {
-            val eggPath = Path().apply {
+        // soft ground shadow
+        drawOval(
+            color = InkBlack.copy(alpha = 0.2f),
+            topLeft = Offset(cx - w * 0.5f, cy + h * 0.46f),
+            size = Size(w, h * 0.1f),
+        )
+
+        rotate(degrees = wobble, pivot = Offset(cx, cy + h * 0.45f)) {
+            val egg = Path().apply {
                 moveTo(cx, cy - h * 0.5f)
                 cubicTo(cx + w * 0.45f, cy - h * 0.45f, cx + w * 0.55f, cy + h * 0.1f, cx + w * 0.45f, cy + h * 0.35f)
                 quadraticTo(cx, cy + h * 0.58f, cx - w * 0.45f, cy + h * 0.35f)
                 cubicTo(cx - w * 0.55f, cy + h * 0.1f, cx - w * 0.45f, cy - h * 0.45f, cx, cy - h * 0.5f)
                 close()
             }
-            drawPath(eggPath, shellColor)
+            drawPath(egg, shell)
+            // shading on the lower right + a glossy highlight on the upper left
+            drawPath(
+                egg,
+                Brush.linearGradient(
+                    colors = listOf(Color.Transparent, InkBlack.copy(alpha = 0.16f)),
+                    start = Offset(cx - w * 0.2f, cy - h * 0.2f),
+                    end = Offset(cx + w * 0.55f, cy + h * 0.5f),
+                ),
+            )
+            drawOval(
+                Color.White.copy(alpha = 0.55f),
+                Offset(cx - w * 0.30f, cy - h * 0.34f),
+                Size(w * 0.14f, h * 0.2f),
+            )
 
-            // Cute spots
-            drawCircle(rarity.color.copy(alpha = 0.75f), radius = w * 0.11f, center = Offset(cx - w * 0.18f, cy - h * 0.08f))
-            drawCircle(rarity.color.copy(alpha = 0.75f), radius = w * 0.08f, center = Offset(cx + w * 0.19f, cy + h * 0.12f))
-            drawCircle(rarity.color.copy(alpha = 0.6f), radius = w * 0.07f, center = Offset(cx + w * 0.12f, cy - h * 0.22f))
+            // rarity-colored spots and a paw print
+            val spot = rarity.color.copy(alpha = 0.78f)
+            drawCircle(spot, w * 0.10f, Offset(cx - w * 0.2f, cy + h * 0.02f))
+            drawCircle(spot, w * 0.075f, Offset(cx + w * 0.2f, cy + h * 0.16f))
+            drawCircle(spot, w * 0.06f, Offset(cx + w * 0.13f, cy - h * 0.2f))
+            val pawY = cy + h * 0.22f
+            drawOval(spot.copy(alpha = 0.55f), Offset(cx - w * 0.1f, pawY), Size(w * 0.2f, h * 0.1f))
+            val toes = listOf(-0.14f to 0.0f, -0.05f to -0.035f, 0.05f to -0.035f, 0.14f to 0.0f)
+            for ((tx, ty) in toes) {
+                drawCircle(spot.copy(alpha = 0.55f), w * 0.035f, Offset(cx + tx * w, pawY - h * 0.02f + ty * h))
+            }
 
-            // Progressive crack lines
+            val crackStroke = Stroke(width = ink * 0.75f, cap = StrokeCap.Round, join = StrokeJoin.Round)
             if (progress > 0.35f || ready) {
-                val crack1 = Path().apply {
-                    moveTo(cx - w * 0.12f, cy - h * 0.18f)
-                    lineTo(cx, cy - h * 0.05f)
-                    lineTo(cx - w * 0.08f, cy + h * 0.06f)
+                val crack = Path().apply {
+                    moveTo(cx - w * 0.12f, cy - h * 0.2f)
+                    lineTo(cx, cy - h * 0.07f)
+                    lineTo(cx - w * 0.08f, cy + h * 0.04f)
                 }
-                drawPath(crack1, InkBlack, style = Stroke(width = inkWidth * 0.75f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawPath(crack, InkBlack, style = crackStroke)
             }
             if (progress > 0.75f || ready) {
-                val crack2 = Path().apply {
-                    moveTo(cx, cy - h * 0.05f)
-                    lineTo(cx + w * 0.16f, cy + h * 0.04f)
-                    lineTo(cx + w * 0.08f, cy + h * 0.18f)
+                val crack = Path().apply {
+                    moveTo(cx, cy - h * 0.07f)
+                    lineTo(cx + w * 0.16f, cy + h * 0.02f)
+                    lineTo(cx + w * 0.08f, cy + h * 0.14f)
                 }
-                drawPath(crack2, InkBlack, style = Stroke(width = inkWidth * 0.75f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawPath(crack, InkBlack, style = crackStroke)
             }
 
-            drawPath(eggPath, InkBlack, style = Stroke(width = inkWidth, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(egg, InkBlack, style = Stroke(width = ink, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+
+        if (ready) {
+            // twinkling sparkles around a ready egg
+            val r = this.size.minDimension * (0.05f + 0.025f * sparkle)
+            for ((dx, dy) in listOf(-0.36f to -0.3f, 0.38f to -0.1f, 0.3f to 0.38f)) {
+                val c = Offset(cx + dx * this.size.width, cy + dy * this.size.height)
+                val p = Path().apply {
+                    moveTo(c.x, c.y - r * 2f); lineTo(c.x + r * 0.5f, c.y - r * 0.5f)
+                    lineTo(c.x + r * 2f, c.y); lineTo(c.x + r * 0.5f, c.y + r * 0.5f)
+                    lineTo(c.x, c.y + r * 2f); lineTo(c.x - r * 0.5f, c.y + r * 0.5f)
+                    lineTo(c.x - r * 2f, c.y); lineTo(c.x - r * 0.5f, c.y - r * 0.5f)
+                    close()
+                }
+                drawPath(p, GoldGlow)
+            }
         }
     }
 }
@@ -311,7 +350,6 @@ fun VoidHoleSprite(
             drawOval(InkBlack, Offset(cx - rx * 0.6f, cy - ry * 0.55f), Size(rx * 1.2f, ry * 1.1f))
             drawOval(InkBlack, Offset(cx - rx, cy - ry), Size(rx * 2f, ry * 2f), style = Stroke(4f))
 
-            // Glowing void cat eyes peeking out
             drawCircle(ParchmentCream, radius = 2.6f, center = Offset(cx - rx * 0.22f, cy - ry * 0.05f))
             drawCircle(ParchmentCream, radius = 2.6f, center = Offset(cx + rx * 0.22f, cy - ry * 0.05f))
         }

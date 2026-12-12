@@ -14,13 +14,16 @@ enum class MutationRarity(
     val color: Color,
     val whiskerReward: Long,
     val rank: Int,
+    /** Relative chance of an egg rolling this rarity. */
+    val weight: Int,
+    val hatchSeconds: Long,
 ) {
-    COMMON("Common", RarityCommon, 15L, 0),
-    UNCOMMON("Uncommon", RarityUncommon, 30L, 1),
-    RARE("Rare", RarityRare, 65L, 2),
-    EPIC("Epic", RarityEpic, 140L, 3),
-    LEGENDARY("Legendary", RarityLegendary, 300L, 4),
-    CURSED("Cursed", RarityCursed, 450L, 5);
+    COMMON("Common", RarityCommon, 15L, 0, 34, 5L),
+    UNCOMMON("Uncommon", RarityUncommon, 30L, 1, 26, 7L),
+    RARE("Rare", RarityRare, 65L, 2, 18, 10L),
+    EPIC("Epic", RarityEpic, 140L, 3, 11, 14L),
+    LEGENDARY("Legendary", RarityLegendary, 300L, 4, 7, 18L),
+    CURSED("Cursed", RarityCursed, 450L, 5, 4, 20L);
 
     companion object {
         fun fromRaw(raw: String): MutationRarity =
@@ -28,545 +31,373 @@ enum class MutationRarity(
     }
 }
 
-enum class PartSlot(val label: String) {
-    HEAD("Head"),
-    BODY("Body"),
-    WING("Wings & Tail"),
-}
+enum class CoatPattern { SOLID, TABBY, TUXEDO, CALICO, POINTS, SPOTS }
 
-data class CatPart(
+/** Fur colors. Head, body and tail of one cat always share the same coat so they match. */
+data class CoatDef(
     val id: String,
-    val name: String,
-    val slot: PartSlot,
-    val setId: String,
-    val rarity: MutationRarity,
-    val flavor: String,
-    val primaryHex: Long,
-    val accentHex: Long,
+    val baseHex: Long,
+    val lightHex: Long,
+    val darkHex: Long,
+    val spotHex: Long,
+    val eyeHex: Long,
+    val pattern: CoatPattern,
 )
 
-data class ProphecySet(
+/** One drawn piece (hat / outfit / tail). [kind] picks the drawing, the colors tint it. */
+data class PartLook(val kind: String, val primaryHex: Long, val accentHex: Long)
+
+data class CatDef(
+    val id: String,
+    val name: String,
+    val setId: String,
+    val rarity: MutationRarity,
+    val coatId: String,
+    val head: PartLook,
+    val body: PartLook,
+    val tail: PartLook,
+    val flavor: String,
+)
+
+/** A genre set (Pirates, Horrors, ...). Find every cat in it to complete the set. */
+data class CatSetDef(
     val id: String,
     val name: String,
     val subtitle: String,
-    val signatureHeadId: String,
-    val headId: String,
-    val bodyId: String,
-    val wingId: String,
-    val rewardBills: Long,
-)
-
-data class CheevoDef(
-    val id: String,
-    val title: String,
-    val description: String,
-    val target: Int,
-    val rewardBills: Long,
-    val rewardWhiskers: Long,
-)
-
-data class CharmDef(
-    val id: String,
-    val title: String,
-    val description: String,
-    val maxLevel: Int,
-    val baseCostWhiskers: Long,
+    val rewardYarn: Long,
+    val signatureCatId: String,
+    val catIds: List<String>,
 )
 
 data class DailyRewardDef(
     val day: Int,
     val label: String,
     val whiskers: Long,
-    val catnipBills: Long,
+    val yarn: Long,
     val grantsMysteryEgg: Boolean = false,
 )
 
 object CatCatalog {
 
-    val sets: List<ProphecySet> = listOf(
-        ProphecySet(
-            id = "kitty_kitties",
-            name = "Kitty Kitties",
-            subtitle = "Just a normal, totally unmutated housecat.",
-            signatureHeadId = "head_classic",
-            headId = "head_classic",
-            bodyId = "body_loaf",
-            wingId = "wing_fluffy_tail",
-            rewardBills = 3,
-        ),
-        ProphecySet(
-            id = "neighborhood",
-            name = "Neighborhood",
-            subtitle = "Alley kings, bodega supervisors, and warm beanies.",
-            signatureHeadId = "head_beanie",
-            headId = "head_beanie",
-            bodyId = "body_hoodie",
-            wingId = "wing_cardboard_box",
-            rewardBills = 4,
-        ),
-        ProphecySet(
-            id = "cat_dimension",
-            name = "Cat Dimension",
-            subtitle = "Cyber-neon felines slipping between laser pointers.",
-            signatureHeadId = "head_cyborg",
-            headId = "head_cyborg",
-            bodyId = "body_chrome",
-            wingId = "wing_holo_fins",
-            rewardBills = 6,
-        ),
-        ProphecySet(
-            id = "horrors",
-            name = "Horrors",
-            subtitle = "Dripping ectoplasm, extra eyes, and unsettling purrs.",
-            signatureHeadId = "head_slime",
-            headId = "head_slime",
-            bodyId = "body_ooze",
-            wingId = "wing_tentacles",
-            rewardBills = 6,
-        ),
-        ProphecySet(
-            id = "cat_ages",
-            name = "Cat Ages",
-            subtitle = "Arcane mages and velvet-robed potion knockers.",
-            signatureHeadId = "head_wizard",
-            headId = "head_wizard",
-            bodyId = "body_wizard_robe",
-            wingId = "wing_spell_scrolls",
-            rewardBills = 5,
-        ),
-        ProphecySet(
-            id = "pirates_ninjas",
-            name = "Pirates vs Ninjas",
-            subtitle = "Swashbuckling claws and midnight roof runners.",
-            signatureHeadId = "head_pirate",
-            headId = "head_pirate",
-            bodyId = "body_corsair",
-            wingId = "wing_ninja_scarf",
-            rewardBills = 5,
-        ),
-        ProphecySet(
-            id = "wrong_species",
-            name = "Wrong Species",
-            subtitle = "Wait... are we sure that hatched from a cat egg?",
-            signatureHeadId = "head_shark",
-            headId = "head_shark",
-            bodyId = "body_dino",
-            wingId = "wing_axolotl",
-            rewardBills = 7,
-        ),
-        ProphecySet(
-            id = "myths_legends",
-            name = "Myths & Legends",
-            subtitle = "Ancient temple guardians demanding 3 AM tributes.",
-            signatureHeadId = "head_cyclops",
-            headId = "head_cyclops",
-            bodyId = "body_sphinx",
-            wingId = "wing_nine_tails",
-            rewardBills = 8,
-        ),
-        ProphecySet(
-            id = "dark_claws",
-            name = "Dark Claws",
-            subtitle = "It's not a phase, human. Pass the midnight tuna.",
-            signatureHeadId = "head_emo",
-            headId = "head_emo",
-            bodyId = "body_studded",
-            wingId = "wing_bat",
-            rewardBills = 6,
-        ),
-        ProphecySet(
-            id = "sky_paws",
-            name = "Sky Paws",
-            subtitle = "High-altitude zoomies with zero FAA clearance.",
-            signatureHeadId = "head_aviator",
-            headId = "head_aviator",
-            bodyId = "body_flight_suit",
-            wingId = "wing_jetpack",
-            rewardBills = 6,
-        ),
-        ProphecySet(
-            id = "garden_mew",
-            name = "Garden Mew",
-            subtitle = "Photosynthesizing nap enthusiasts.",
-            signatureHeadId = "head_sprout",
-            headId = "head_sprout",
-            bodyId = "body_terracotta",
-            wingId = "wing_leaf_vine",
-            rewardBills = 5,
-        ),
-        ProphecySet(
-            id = "solar_lions",
-            name = "Solar Lions",
-            subtitle = "Radiant apex purr-dators forged in starlight.",
-            signatureHeadId = "head_solar_lion",
-            headId = "head_solar_lion",
-            bodyId = "body_astral",
-            wingId = "wing_phoenix",
-            rewardBills = 10,
-        ),
-        ProphecySet(
-            id = "mutant_heroes",
-            name = "Mutant Heroes",
-            subtitle = "Radioactive litter gave them powers. Mostly napping powers.",
-            signatureHeadId = "head_hero_mask",
-            headId = "head_hero_mask",
-            bodyId = "body_hero_suit",
-            wingId = "wing_hero_cape",
-            rewardBills = 7,
-        ),
-        ProphecySet(
-            id = "spooky_season",
-            name = "Spooky Season",
-            subtitle = "Trick-or-treat? Neither: the treat is the cat.",
-            signatureHeadId = "head_pumpkin",
-            headId = "head_pumpkin",
-            bodyId = "body_ghost_sheet",
-            wingId = "wing_cobweb",
-            rewardBills = 6,
-        ),
-        ProphecySet(
-            id = "summer_games",
-            name = "Summer Games",
-            subtitle = "Gold medal in the 100m sofa dash.",
-            signatureHeadId = "head_swim_goggles",
-            headId = "head_swim_goggles",
-            bodyId = "body_medal_jersey",
-            wingId = "wing_swim_ring",
-            rewardBills = 5,
-        ),
-        ProphecySet(
-            id = "tuna_sgiving",
-            name = "Tuna-sgiving",
-            subtitle = "Gratitude, gravy, and a very suspicious feather fan.",
-            signatureHeadId = "head_pilgrim_hat",
-            headId = "head_pilgrim_hat",
-            bodyId = "body_feast_apron",
-            wingId = "wing_turkey_fan",
-            rewardBills = 4,
-        ),
-        ProphecySet(
-            id = "fabled_spirits",
-            name = "Fabled Spirits",
-            subtitle = "Shrine guardians who only answer to the sound of a can opener.",
-            signatureHeadId = "head_kitsune_mask",
-            headId = "head_kitsune_mask",
-            bodyId = "body_spirit_robe",
-            wingId = "wing_spirit_flames",
-            rewardBills = 10,
-        ),
-        ProphecySet(
-            id = "stragglers",
-            name = "Stragglers",
-            subtitle = "Leftover mutations that did not fit any other set.",
-            signatureHeadId = "head_cone",
-            headId = "head_cone",
-            bodyId = "body_paper_bag",
-            wingId = "wing_umbrella",
-            rewardBills = 4,
-        ),
-        ProphecySet(
-            id = "space_cats",
-            name = "Space Cats",
-            subtitle = "One small step for cat, one giant leap off the couch.",
-            signatureHeadId = "head_astro_helmet",
-            headId = "head_astro_helmet",
-            bodyId = "body_space_suit",
-            wingId = "wing_rocket",
-            rewardBills = 7,
-        ),
-        ProphecySet(
-            id = "sweet_tooth",
-            name = "Sweet Tooth",
-            subtitle = "Sugar rush zoomies at 3 AM guaranteed.",
-            signatureHeadId = "head_cupcake",
-            headId = "head_cupcake",
-            bodyId = "body_donut",
-            wingId = "wing_candy_cane",
-            rewardBills = 5,
-        ),
-        ProphecySet(
-            id = "frost_fur",
-            name = "Frost Fur",
-            subtitle = "Cold paws, warm hearts, zero chill.",
-            signatureHeadId = "head_snowcap",
-            headId = "head_snowcap",
-            bodyId = "body_parka",
-            wingId = "wing_ice_crystals",
-            rewardBills = 6,
-        ),
-        ProphecySet(
-            id = "royal_court",
-            name = "Royal Court",
-            subtitle = "All hail the sovereign of the sunbeam.",
-            signatureHeadId = "head_crown",
-            headId = "head_crown",
-            bodyId = "body_royal_cape",
-            wingId = "wing_scepter",
-            rewardBills = 8,
-        ),
-        ProphecySet(
-            id = "robo_rumble",
-            name = "Robo Rumble",
-            subtitle = "Beep boop meow. Battery life: nine lives.",
-            signatureHeadId = "head_robot",
-            headId = "head_robot",
-            bodyId = "body_mecha",
-            wingId = "wing_gear_arms",
-            rewardBills = 7,
-        ),
-        ProphecySet(
-            id = "deep_sea",
-            name = "Deep Sea Mews",
-            subtitle = "Something is glowing in the bathtub.",
-            signatureHeadId = "head_angler",
-            headId = "head_angler",
-            bodyId = "body_pearl_shell",
-            wingId = "wing_coral_fins",
-            rewardBills = 9,
-        ),
+    // ------------------------------------------------------------------ coats
+
+    private fun coat(id: String, base: Long, light: Long, dark: Long, spot: Long, eye: Long, pattern: CoatPattern) =
+        CoatDef(id, base, light, dark, spot, eye, pattern)
+
+    val coats: List<CoatDef> = listOf(
+        coat("cream_tabby", 0xFFF3D5A5, 0xFFFFF1D6, 0xFFD99B52, 0xFFE8B66F, 0xFF7BC96F, CoatPattern.TABBY),
+        coat("ginger", 0xFFF0A15A, 0xFFFFDDB4, 0xFFC8691F, 0xFFE58A3C, 0xFFE8B02C, CoatPattern.TABBY),
+        coat("grey_tabby", 0xFFA9B0BA, 0xFFE4E8EE, 0xFF6C7480, 0xFF8C94A0, 0xFFE8D24A, CoatPattern.TABBY),
+        coat("black", 0xFF3A3A46, 0xFF585866, 0xFF1F1F28, 0xFF2C2C36, 0xFFF2C94C, CoatPattern.SOLID),
+        coat("white", 0xFFF7F4EE, 0xFFFFFFFF, 0xFFD5CEC0, 0xFFE9E3D6, 0xFF5BB5E8, CoatPattern.SOLID),
+        coat("tuxedo", 0xFF2E2E3A, 0xFFF7F4EE, 0xFF1C1C26, 0xFF3A3A48, 0xFF7BD389, CoatPattern.TUXEDO),
+        coat("calico", 0xFFF7F2E8, 0xFFFFFFFF, 0xFF3B3B44, 0xFFE58B3C, 0xFFE0A93B, CoatPattern.CALICO),
+        coat("siamese", 0xFFF2E4CA, 0xFFFFF7E6, 0xFF6B4A3A, 0xFFB08968, 0xFF4FB3F0, CoatPattern.POINTS),
+        coat("spotted", 0xFFEBCB93, 0xFFFFEEC8, 0xFF7A4E2B, 0xFFC99A5B, 0xFF6FC26A, CoatPattern.SPOTS),
+        coat("blue_grey", 0xFF8FA3B8, 0xFFCBD7E4, 0xFF5D6F86, 0xFF7B8EA5, 0xFFF0A23C, CoatPattern.SOLID),
+        coat("chocolate", 0xFF7D5236, 0xFFA97A5B, 0xFF4B2E1C, 0xFF63402A, 0xFFE9A83A, CoatPattern.SOLID),
+        coat("mint", 0xFFA8E6C3, 0xFFDDFFEA, 0xFF58B686, 0xFF7FD0A2, 0xFFFF5D73, CoatPattern.SOLID),
+        coat("violet", 0xFF8E70CC, 0xFFC1AEF0, 0xFF5A3E9C, 0xFF7458B8, 0xFFFFE066, CoatPattern.SOLID),
+        coat("golden", 0xFFF6C453, 0xFFFFE8A0, 0xFFD9962B, 0xFFE8AE3A, 0xFFFF7A2B, CoatPattern.TABBY),
+        coat("pink", 0xFFF7B8CB, 0xFFFFE2EA, 0xFFD87A99, 0xFFEA9BB5, 0xFF9B6BE0, CoatPattern.SOLID),
+        coat("cyan_chrome", 0xFF74D6F2, 0xFFCBF4FF, 0xFF2D8FB8, 0xFF4FB5DA, 0xFFFF4FD8, CoatPattern.SOLID),
+        coat("midnight", 0xFF2B2F5E, 0xFF4A5088, 0xFF14173A, 0xFF3A4078, 0xFFFFD84D, CoatPattern.SOLID),
+        coat("dino_green", 0xFF8FCB8C, 0xFFD6F2C8, 0xFF4C9A5B, 0xFF6FB478, 0xFFFFD23C, CoatPattern.SOLID),
+        coat("sand", 0xFFE8CF98, 0xFFFFF0CC, 0xFFB98A3E, 0xFFD4AE63, 0xFF35B5C9, CoatPattern.SOLID),
     )
 
-    val parts: List<CatPart> = listOf(
-        // 1. Kitty Kitties (Common)
-        CatPart("head_classic", "Cream Tabby", PartSlot.HEAD, "kitty_kitties", MutationRarity.COMMON, "Round cheeks and innocent whiskers.", 0xFFF3D5A5, 0xFFD99B52),
-        CatPart("body_loaf", "Chonky Loaf", PartSlot.BODY, "kitty_kitties", MutationRarity.COMMON, "Aerodynamically baked bread silhouette.", 0xFFF2CFA0, 0xFFC98746),
-        CatPart("wing_fluffy_tail", "Fluffy Swish", PartSlot.WING, "kitty_kitties", MutationRarity.COMMON, "Swishes menacingly before pouncing.", 0xFFE6B67A, 0xFFFAF0DF),
+    private val coatsById: Map<String, CoatDef> = coats.associateBy { it.id }
+    fun getCoat(id: String): CoatDef = coatsById[id] ?: coats.first()
 
-        // 2. Neighborhood (Common / Uncommon)
-        CatPart("head_beanie", "Alley Beanie", PartSlot.HEAD, "neighborhood", MutationRarity.COMMON, "Wears a knit cap and judges passersby.", 0xFFC8A682, 0xFFB85D43),
-        CatPart("body_hoodie", "Bodega Hoodie", PartSlot.BODY, "neighborhood", MutationRarity.UNCOMMON, "Always smells faintly of deli salmon.", 0xFF7D938A, 0xFFE8DFCE),
-        CatPart("wing_cardboard_box", "Cardboard Cape", PartSlot.WING, "neighborhood", MutationRarity.UNCOMMON, "If it fits, it flies.", 0xFFD0A36C, 0xFF8F6538),
+    // ------------------------------------------------------------------- cats
 
-        // 3. Cat Dimension (Rare / Epic)
-        CatPart("head_cyborg", "Laser Visor", PartSlot.HEAD, "cat_dimension", MutationRarity.RARE, "Tracks red dots in 14 dimensions.", 0xFF7AD7F0, 0xFF2874A6),
-        CatPart("body_chrome", "Chrome Chassis", PartSlot.BODY, "cat_dimension", MutationRarity.RARE, "Liquid-cooled purr processor inside.", 0xFFB0C4DE, 0xFF4ECDC4),
-        CatPart("wing_holo_fins", "Holo Wings", PartSlot.WING, "cat_dimension", MutationRarity.EPIC, "Glitches slightly when petted backwards.", 0xFF5CE1CE, 0xFF6C5CE7),
+    private fun look(kind: String, primary: Long = 0xFFFFFFFF, accent: Long = 0xFFFFFFFF) =
+        PartLook(kind, primary, accent)
 
-        // 4. Horrors (Rare / Cursed)
-        CatPart("head_slime", "Ecto-Melt", PartSlot.HEAD, "horrors", MutationRarity.RARE, "Blorps happily when you rattle kibble.", 0xFFB9F6CA, 0xFF52B788),
-        CatPart("body_ooze", "Sludge Puddle", PartSlot.BODY, "horrors", MutationRarity.EPIC, "Never stays inside the litterbox.", 0xFF95D5B2, 0xFF2D6A4F),
-        CatPart("wing_tentacles", "Void Tentacles", PartSlot.WING, "horrors", MutationRarity.CURSED, "Extra limbs for knocking over mugs.", 0xFF9D4EDD, 0xFFE0AAFF),
+    private val NONE = look("none")
 
-        // 5. Cat Ages (Uncommon / Rare)
-        CatPart("head_wizard", "Hex Hat", PartSlot.HEAD, "cat_ages", MutationRarity.UNCOMMON, "Specializes in summoning wet food.", 0xFFE6C79C, 0xFF6C4AB6),
-        CatPart("body_wizard_robe", "Starry Cloak", PartSlot.BODY, "cat_ages", MutationRarity.RARE, "Covered in mystical cat hair.", 0xFF5A3E9B, 0xFFF7D060),
-        CatPart("wing_spell_scrolls", "Arcane Runes", PartSlot.WING, "cat_ages", MutationRarity.RARE, "Floating parchment sigils.", 0xFFEDE0C8, 0xFFF5C947),
+    private fun cat(
+        id: String, name: String, setId: String, rarity: MutationRarity, coat: String,
+        head: PartLook, body: PartLook, tail: PartLook, flavor: String,
+    ) = CatDef(id, name, setId, rarity, coat, head, body, tail, flavor)
 
-        // 6. Pirates vs Ninjas (Uncommon / Rare)
-        CatPart("head_pirate", "Corsair Patch", PartSlot.HEAD, "pirates_ninjas", MutationRarity.UNCOMMON, "Lost an eye battling a cucumber.", 0xFFD9B08C, 0xFFC0392B),
-        CatPart("body_corsair", "Swashbuckler Coat", PartSlot.BODY, "pirates_ninjas", MutationRarity.RARE, "Smuggles catnip across seven seas.", 0xFF34495E, 0xFFF1C40F),
-        CatPart("wing_ninja_scarf", "Shinobi Scarf", PartSlot.WING, "pirates_ninjas", MutationRarity.RARE, "Vanishes the instant a vet carrier opens.", 0xFF2C3E50, 0xFFE74C3C),
+    private val C = MutationRarity.COMMON
+    private val U = MutationRarity.UNCOMMON
+    private val R = MutationRarity.RARE
+    private val E = MutationRarity.EPIC
+    private val L = MutationRarity.LEGENDARY
+    private val X = MutationRarity.CURSED
 
-        // 7. Wrong Species (Epic / Cursed)
-        CatPart("head_shark", "Hammerhead Mew", PartSlot.HEAD, "wrong_species", MutationRarity.EPIC, "Somehow still hates bath time.", 0xFF8D99AE, 0xFFEDF2F4),
-        CatPart("body_dino", "Scale Rex", PartSlot.BODY, "wrong_species", MutationRarity.EPIC, "Tiny arms, maximum chaos.", 0xFF81B29A, 0xFFF2CC8F),
-        CatPart("wing_axolotl", "Axolotl Frills", PartSlot.WING, "wrong_species", MutationRarity.CURSED, "Frilly pink fins with zero braincells.", 0xFFFF9EBB, 0xFFFF5D8F),
+    val cats: List<CatDef> = listOf(
+        // ---- 1. Kitty Kitties : normal housecats ------------------------------------------
+        cat("sir_biscuit", "Sir Biscuit", "kitty_kitties", C, "cream_tabby", NONE,
+            look("collar", 0xFFD94F4F, 0xFFFFD166), look("plain", 0, 0xFFFFF1D6), "A perfectly normal loaf-shaped hero."),
+        cat("mittens", "Mittens", "kitty_kitties", C, "tuxedo", NONE,
+            look("collar", 0xFF4D96FF, 0xFFFFD166), look("curl", 0, 0xFFF7F4EE), "White socks and zero regrets."),
+        cat("marmalade", "Marmalade", "kitty_kitties", C, "ginger", look("sleepy"),
+            NONE, look("ring", 0, 0xFFB85C1E), "Naps in 14 sunbeams a day."),
+        cat("smokey", "Smokey", "kitty_kitties", U, "grey_tabby", NONE,
+            look("sweater", 0xFF7BB6A4, 0xFFE8DFCE), look("fluffy", 0, 0xFFF4F5F7), "Knitted sweater, knitted brow."),
+        cat("duchess", "Duchess", "kitty_kitties", U, "white", look("bow", 0xFFF58FB0, 0xFFFFD166),
+            look("collar", 0xFFF58FB0, 0xFFFFFFFF), look("fluffy", 0, 0xFFFFD9E4), "Expects to be served first."),
+        cat("patches", "Patches", "kitty_kitties", U, "calico", look("sleepy"),
+            look("sweater", 0xFFF2B8A0, 0xFFFFF1E0), look("curl", 0, 0xFFE58B3C), "Prime suspect in the missing-sock case."),
 
-        // 8. Myths & Legends (Epic / Legendary)
-        CatPart("head_cyclops", "Oracle Eye", PartSlot.HEAD, "myths_legends", MutationRarity.EPIC, "Sees the bottom of the food bowl even when full.", 0xFFE9C46A, 0xFFF4A261),
-        CatPart("body_sphinx", "Gilded Sphinx", PartSlot.BODY, "myths_legends", MutationRarity.LEGENDARY, "Refuses to move unless praised.", 0xFFF4D35E, 0xFFEE964B),
-        CatPart("wing_nine_tails", "Nine-Tail Aura", PartSlot.WING, "myths_legends", MutationRarity.LEGENDARY, "Nine fluffy tails of pure static electricity.", 0xFFFFE5B4, 0xFFFF9F1C),
+        // ---- 2. Neighborhood : streetwear -------------------------------------------------
+        cat("alley_al", "Alley Al", "neighborhood", C, "grey_tabby", look("beanie", 0xFFC0392B, 0xFFF5E6C8),
+            look("hoodie", 0xFF5B6C7A, 0xFFE8DFCE), look("stick", 0, 0xFFF5E6C8), "Rules the alley, supervised by pigeons."),
+        cat("bodega_bruno", "Bodega Bruno", "neighborhood", C, "black", look("cap", 0xFF2F6FDE, 0xFFFFD54A),
+            look("tee", 0xFFE8E2D2, 0xFF2F6FDE), look("ring", 0, 0xFF6A6A78), "Guards the deli salmon. Allegedly."),
+        cat("skater_sue", "Skater Sue", "neighborhood", U, "cream_tabby", look("beanie", 0xFF2EC4B6, 0xFFFFE066),
+            look("overalls", 0xFF3A6EA5, 0xFFF5C542), look("ribbon", 0xFFE63946, 0xFFFFD166), "Ollies over the laundry basket."),
+        cat("dj_scratch", "DJ Scratch", "neighborhood", U, "tuxedo", look("headphones", 0xFF8E44AD, 0xFFF5C947),
+            look("hoodie", 0xFF8E44AD, 0xFFE8DFCE), look("ribbon", 0xFF8E44AD, 0xFFF5C947), "Drops beats at 3 AM. Neighbors disagree."),
+        cat("varsity_vince", "Varsity Vince", "neighborhood", R, "ginger", look("cap", 0xFF1F3A93, 0xFFF5C947),
+            look("varsity", 0xFF1F3A93, 0xFFF5F5F0), look("stick", 0, 0xFF1F3A93), "Quarterback of the couch-cushion team."),
+        cat("cool_cleo", "Cool Cleo", "neighborhood", R, "siamese", look("shades", 0xFF1A1816, 0xFFFF5DA2),
+            look("overalls", 0xFFFF5DA2, 0xFFFFE066), look("ribbon", 0xFFFF5DA2, 0xFFFFE066), "Too cool to chase the laser."),
 
-        // 9. Dark Claws (Uncommon / Rare)
-        CatPart("head_emo", "Midnight Bangs", PartSlot.HEAD, "dark_claws", MutationRarity.UNCOMMON, "Hisses softly at upbeat pop songs.", 0xFF4A4E69, 0xFFC9ADA7),
-        CatPart("body_studded", "Spiked Vest", PartSlot.BODY, "dark_claws", MutationRarity.RARE, "Too cool for catnip mice.", 0xFF22223B, 0xFFB5BAC9),
-        CatPart("wing_bat", "Vampire Wings", PartSlot.WING, "dark_claws", MutationRarity.RARE, "Glides silently onto your keyboard at night.", 0xFF3D348B, 0xFF9A031E),
+        // ---- 3. Cat Dimension : cyber neon ------------------------------------------------
+        cat("laser_lenny", "Laser Lenny", "cat_dimension", R, "black", look("visor", 0xFF3DE0FF, 0xFFFF3DDB),
+            look("neon", 0xFF3DE0FF, 0xFFFF3DDB), look("cable", 0xFF2C3550, 0xFF3DE0FF), "Tracks red dots across 14 dimensions."),
+        cat("chrome_chloe", "Chrome Chloe", "cat_dimension", R, "cyan_chrome", look("visor", 0xFFFF4FD8, 0xFF3DE0FF),
+            look("mech", 0xFF9FB3C8, 0xFF3DE0FF), look("bolt", 0xFF3DE0FF, 0xFFFFE066), "Liquid-cooled purr processor inside."),
+        cat("pixel_pip", "Pixel Pip", "cat_dimension", E, "pink", look("antennae", 0xFFFF9ECD, 0xFF3DE0FF),
+            look("neon", 0xFFFF4FD8, 0xFF3DE0FF), look("cable", 0xFF3A3A5A, 0xFFFF4FD8), "Renders at eight frames per nap."),
+        cat("glitch", "Glitch", "cat_dimension", E, "violet", look("headphones", 0xFF3DE0FF, 0xFFFF4FD8),
+            look("mech", 0xFF5A3E9C, 0xFFFF4FD8), look("bolt", 0xFFFF4FD8, 0xFF3DE0FF), "Teleports slightly to the left."),
+        cat("neo_nyx", "Neo Nyx", "cat_dimension", L, "midnight", look("visor", 0xFFFF3DDB, 0xFF3DE0FF),
+            look("neon", 0xFF8E70FF, 0xFF3DE0FF), look("bolt", 0xFF3DE0FF, 0xFFFFFFFF), "Dodges lasers. Barely."),
+        cat("hologram_hana", "Hologram Hana", "cat_dimension", L, "white", look("helmet", 0xFF3DE0FF, 0xFFFFFFFF),
+            look("mech", 0xFFE8F4FF, 0xFF3DE0FF), look("flame", 0xFF3DE0FF, 0xFFFFFFFF), "Half cat, half light show."),
 
-        // 10. Sky Paws (Uncommon / Rare)
-        CatPart("head_aviator", "Pilot Goggles", PartSlot.HEAD, "sky_paws", MutationRarity.UNCOMMON, "Ready for zoomies at Mach 2.", 0xFFDDB892, 0xFF4CC9F0),
-        CatPart("body_flight_suit", "Aero Suit", PartSlot.BODY, "sky_paws", MutationRarity.RARE, "G-force tested on living room curtains.", 0xFF6B705C, 0xFFFFB703),
-        CatPart("wing_jetpack", "Kibble Thrusters", PartSlot.WING, "sky_paws", MutationRarity.EPIC, "Powered by pure liquid DnB.", 0xFFE63946, 0xFFFCA311),
+        // ---- 4. Horrors -------------------------------------------------------------------
+        cat("count_meowla", "Count Meowla", "horrors", R, "black", look("vampire", 0xFF2A1A3A, 0xFFC0392B),
+            look("cloak", 0xFF5A1A2E, 0xFFC0392B), look("devil", 0, 0xFFC0392B), "Sips the last of the tuna can."),
+        cat("mummy_mittens", "Mummy Mittens", "horrors", R, "white", look("mummy", 0xFFE9DFC4, 0xFFB79F6A),
+            look("stitched", 0xFFE9DFC4, 0xFFB79F6A), look("bone", 0xFFE9DFC4, 0xFFB79F6A), "Unrolls the toilet paper. Ancient curse."),
+        cat("frankenpurr", "Frankenpurr", "horrors", E, "mint", look("mohawk", 0xFF3A3A44, 0xFF6FD08C),
+            look("stitched", 0xFF6FA88A, 0xFF3A3A44), look("bolt", 0xFFB0B8C4, 0xFFFFE066), "It's alive! It wants breakfast!"),
+        cat("hexy", "Hexy", "horrors", E, "violet", look("witch", 0xFF3D2A5C, 0xFF9B5DE5),
+            look("robe", 0xFF3D2A5C, 0xFF9B5DE5), look("devil", 0, 0xFF9B5DE5), "Brews hairball potions."),
+        cat("deep_one", "Deep One", "horrors", E, "blue_grey", look("gills", 0xFF3E7C8C, 0xFF9BE3E0),
+            look("cloak", 0xFF2E4C5A, 0xFF9BE3E0), look("fin", 0xFF3E7C8C, 0xFF9BE3E0), "Whispers about the bottom of the sea."),
+        cat("skele_ton", "Skele-Ton", "horrors", X, "white", look("sleepy"),
+            look("stitched", 0xFFF2EEE0, 0xFF3A3A44), look("bone", 0xFFF2EEE0, 0xFF3A3A44), "Rattles when it purrs."),
 
-        // 11. Garden Mew (Common / Uncommon)
-        CatPart("head_sprout", "Seedling Sprout", PartSlot.HEAD, "garden_mew", MutationRarity.COMMON, "Grows one tiny leaf per afternoon nap.", 0xFFE5D4B3, 0xFF70E000),
-        CatPart("body_terracotta", "Potted Loaf", PartSlot.BODY, "garden_mew", MutationRarity.UNCOMMON, "Fits snugly inside any houseplant pot.", 0xFFCB6D51, 0xFF80B918),
-        CatPart("wing_leaf_vine", "Monstera Tail", PartSlot.WING, "garden_mew", MutationRarity.UNCOMMON, "Sunbathes on the windowsill for 14 hours.", 0xFF55A630, 0xFFAACC00),
+        // ---- 5. Cat Ages : fantasy --------------------------------------------------------
+        cat("squire_biscuit", "Squire Pip", "cat_ages", U, "cream_tabby", look("headband", 0xFFC0392B, 0xFFF5C947),
+            look("vest", 0xFF8D6E4B, 0xFFF5C947), look("ring", 0, 0xFF8D6E4B), "Still learning which end of the sword is up."),
+        cat("bard_brie", "Bard Brie", "cat_ages", U, "white", look("beret", 0xFFC0392B, 0xFFF5C947),
+            look("vest", 0xFF2E86AB, 0xFFF5C947), look("ribbon", 0xFFC0392B, 0xFFF5C947), "Sings ballads about tuna."),
+        cat("sir_pounce", "Sir Pounce-a-lot", "cat_ages", R, "grey_tabby", look("helmet", 0xFFB8C0CC, 0xFFC0392B),
+            look("armor", 0xFFB8C0CC, 0xFFC0392B), look("stick", 0, 0xFFC0392B), "Knight of the Round Scratching Post."),
+        cat("merlin_meow", "Merlin Meow", "cat_ages", R, "blue_grey", look("wizard", 0xFF5A3E9B, 0xFFF7D060),
+            look("robe", 0xFF5A3E9B, 0xFFF7D060), look("curl", 0, 0xFFF7D060), "Specializes in summoning wet food."),
+        cat("queen_whiskerina", "Queen Whiskerina", "cat_ages", E, "siamese", look("crown", 0xFFF7D060, 0xFFE0457B),
+            look("royalcape", 0xFFB3243E, 0xFFF7D060), look("fluffy", 0, 0xFFF7D060), "Rules with an iron paw."),
+        cat("king_fluffernutter", "King Fluffernutter", "cat_ages", E, "ginger", look("crown", 0xFFF7D060, 0xFF3A8DDE),
+            look("royalcape", 0xFF3A5BA9, 0xFFF7D060), look("fluffy", 0, 0xFFF7D060), "Royal decree: more treats."),
 
-        // 12. Solar Lions (Legendary)
-        CatPart("head_solar_lion", "Sunburst Mane", PartSlot.HEAD, "solar_lions", MutationRarity.LEGENDARY, "Blindingly majestic, still chases dust specks.", 0xFFFFBE0B, 0xFFFB5607),
-        CatPart("body_astral", "Nebula Coat", PartSlot.BODY, "solar_lions", MutationRarity.LEGENDARY, "Contains a tiny purring galaxy.", 0xFF3A0CA3, 0xFFFFD166),
-        CatPart("wing_phoenix", "Solar Plumes", PartSlot.WING, "solar_lions", MutationRarity.LEGENDARY, "Sheds sparkling golden fur everywhere.", 0xFFFF9F1C, 0xFFFFE66D),
+        // ---- 6. Pirates vs Ninjas ---------------------------------------------------------
+        cat("peg_paw_pete", "Peg-Paw Pete", "pirates_ninjas", U, "chocolate", look("bandana", 0xFFC0392B, 0xFFF5E6C8),
+            look("vest", 0xFF6B4A2E, 0xFFF1C40F), look("ring", 0, 0xFFC0392B), "Lost a paw to a very angry crab."),
+        cat("bosun_bubbles", "Bosun Bubbles", "pirates_ninjas", U, "white", look("bandana", 0xFF2E86AB, 0xFFFFFFFF),
+            look("stripes", 0xFFF4F1E8, 0xFF2E4C8F), look("ring", 0, 0xFF2E4C8F), "Swabs the deck, mostly by sliding."),
+        cat("captain_clawbeard", "Captain Clawbeard", "pirates_ninjas", R, "ginger", look("tricorn", 0xFF2B2B3A, 0xFFF1C40F),
+            look("piratecoat", 0xFFB3243E, 0xFFF1C40F), look("curl", 0, 0xFFF1C40F), "Smuggles catnip across seven seas."),
+        cat("ninja_nori", "Ninja Nori", "pirates_ninjas", R, "black", look("ninjamask", 0xFF2C3E50, 0xFFE74C3C),
+            look("gi", 0xFF2C3E50, 0xFFE74C3C), look("ribbon", 0xFFE74C3C, 0xFF2C3E50), "Vanishes when the carrier opens."),
+        cat("sensei_mochi", "Sensei Mochi", "pirates_ninjas", E, "white", look("headband", 0xFFE74C3C, 0xFFFFFFFF),
+            look("gi", 0xFFF5F5F0, 0xFF2C3E50), look("stick", 0, 0xFFE74C3C), "Teaches the art of ignoring you."),
+        cat("shadow_shiro", "Shadow Shiro", "pirates_ninjas", E, "midnight", look("ninjamask", 0xFF111827, 0xFF7C3AED),
+            look("gi", 0xFF111827, 0xFF7C3AED), look("bolt", 0xFF111827, 0xFF7C3AED), "You never saw it. Nobody did."),
 
-        // Extended collection
-        CatPart("head_hero_mask", "Midnight Mask", PartSlot.HEAD, "mutant_heroes", MutationRarity.RARE, "Identity secret. Litterbox location: also secret.", 0xFFC9A27A, 0xFF1D3557),
-        CatPart("body_hero_suit", "Caped Crusader Suit", PartSlot.BODY, "mutant_heroes", MutationRarity.RARE, "Powered entirely by justice and tuna.", 0xFFE63946, 0xFFFFD166),
-        CatPart("wing_hero_cape", "Billowing Cape", PartSlot.WING, "mutant_heroes", MutationRarity.EPIC, "Billows even indoors. Nobody knows why.", 0xFF1D3557, 0xFFFFD166),
-        CatPart("head_pumpkin", "Jack-o'-Mew", PartSlot.HEAD, "spooky_season", MutationRarity.UNCOMMON, "Carved with a purr-fectly crooked grin.", 0xFFFF8C1A, 0xFF3A7D1E),
-        CatPart("body_ghost_sheet", "Boo Sheet", PartSlot.BODY, "spooky_season", MutationRarity.RARE, "Haunts the laundry basket nightly.", 0xFFF1F1F1, 0xFFB8C0CC),
-        CatPart("wing_cobweb", "Cobweb Cape", PartSlot.WING, "spooky_season", MutationRarity.RARE, "Spiders pay rent in flies.", 0xFFE8E8F0, 0xFF2B2D42),
-        CatPart("head_swim_goggles", "Splash Goggles", PartSlot.HEAD, "summer_games", MutationRarity.COMMON, "Hates baths, loves goggles.", 0xFFF0D0A0, 0xFF00B4D8),
-        CatPart("body_medal_jersey", "Champion Jersey", PartSlot.BODY, "summer_games", MutationRarity.UNCOMMON, "Won gold in the hallway sprint.", 0xFF2A9D8F, 0xFFE9C46A),
-        CatPart("wing_swim_ring", "Floaty Ring", PartSlot.WING, "summer_games", MutationRarity.UNCOMMON, "Safety first, drama second.", 0xFFFFFFFF, 0xFFFF6B6B),
-        CatPart("head_pilgrim_hat", "Buckle Hat", PartSlot.HEAD, "tuna_sgiving", MutationRarity.COMMON, "Brought casseroles. Ate the casseroles.", 0xFFD8B48A, 0xFF2B2118),
-        CatPart("body_feast_apron", "Feast Apron", PartSlot.BODY, "tuna_sgiving", MutationRarity.COMMON, "Stained with 14 kinds of gravy.", 0xFFB07A4F, 0xFFF4EBDD),
-        CatPart("wing_turkey_fan", "Tail Feather Fan", PartSlot.WING, "tuna_sgiving", MutationRarity.UNCOMMON, "Fans out when someone mentions leftovers.", 0xFFC1440E, 0xFFE9A23B),
-        CatPart("head_kitsune_mask", "Kitsune Mask", PartSlot.HEAD, "fabled_spirits", MutationRarity.EPIC, "Grins knowingly at closed doors.", 0xFFF4F1EA, 0xFFD62828),
-        CatPart("body_spirit_robe", "Shrine Robe", PartSlot.BODY, "fabled_spirits", MutationRarity.LEGENDARY, "Blessed by a thousand head-boops.", 0xFF6D597A, 0xFFFFD166),
-        CatPart("wing_spirit_flames", "Foxfire Tails", PartSlot.WING, "fabled_spirits", MutationRarity.LEGENDARY, "Warm to the touch, cold to the vet.", 0xFF48CAE4, 0xFFCAF0F8),
-        CatPart("head_cone", "Traffic Cone Hat", PartSlot.HEAD, "stragglers", MutationRarity.COMMON, "Reroutes household traffic.", 0xFFC8B79A, 0xFFFF7F11),
-        CatPart("body_paper_bag", "Grocery Bag", PartSlot.BODY, "stragglers", MutationRarity.COMMON, "If it fits, it sits, if it rips, it flips.", 0xFFC9A66B, 0xFFE8D5A8),
-        CatPart("wing_umbrella", "Busted Umbrella", PartSlot.WING, "stragglers", MutationRarity.UNCOMMON, "Keeps off 12% of the rain.", 0xFF6C757D, 0xFFADB5BD),
-        CatPart("head_astro_helmet", "Fishbowl Helmet", PartSlot.HEAD, "space_cats", MutationRarity.RARE, "Contains 100% recycled catmosphere.", 0xFFE0E0E0, 0xFF90E0EF),
-        CatPart("body_space_suit", "Mission Suit", PartSlot.BODY, "space_cats", MutationRarity.RARE, "Passed zero-gravity zoomies training.", 0xFFF8F9FA, 0xFF4361EE),
-        CatPart("wing_rocket", "Twin Boosters", PartSlot.WING, "space_cats", MutationRarity.EPIC, "T-minus nap time. Ignition.", 0xFFADB5BD, 0xFFFF9F1C),
-        CatPart("head_cupcake", "Frosting Swirl", PartSlot.HEAD, "sweet_tooth", MutationRarity.COMMON, "Smells like a trap, tastes like victory.", 0xFFF2CFA0, 0xFFFF8FAB),
-        CatPart("body_donut", "Sprinkle Donut", PartSlot.BODY, "sweet_tooth", MutationRarity.UNCOMMON, "Hole in one. Hole in two. Hole in snack.", 0xFFE9B872, 0xFFFF70A6),
-        CatPart("wing_candy_cane", "Candy Cane Tail", PartSlot.WING, "sweet_tooth", MutationRarity.UNCOMMON, "Hooks onto anything. Anything.", 0xFFFFFFFF, 0xFFE63946),
-        CatPart("head_snowcap", "Pom Pom Cap", PartSlot.HEAD, "frost_fur", MutationRarity.UNCOMMON, "Pom is for batting. Obviously.", 0xFFDCE6F0, 0xFF4895EF),
-        CatPart("body_parka", "Puffy Parka", PartSlot.BODY, "frost_fur", MutationRarity.RARE, "Cannot put arms down. Does not care.", 0xFF4CC9F0, 0xFFCAF0F8),
-        CatPart("wing_ice_crystals", "Ice Shards", PartSlot.WING, "frost_fur", MutationRarity.RARE, "Tinkles when it zooms.", 0xFF90E0EF, 0xFFFFFFFF),
-        CatPart("head_crown", "Golden Crown", PartSlot.HEAD, "royal_court", MutationRarity.RARE, "Heavy is the head that owns the sunbeam.", 0xFFE6C79C, 0xFFFFC300),
-        CatPart("body_royal_cape", "Ermine Mantle", PartSlot.BODY, "royal_court", MutationRarity.EPIC, "Shedding is a royal privilege.", 0xFF7B2CBF, 0xFFFFC300),
-        CatPart("wing_scepter", "Orb Scepter", PartSlot.WING, "royal_court", MutationRarity.EPIC, "Used mainly for knocking things off tables.", 0xFF9D4EDD, 0xFFFFC300),
-        CatPart("head_robot", "Bolt Brain", PartSlot.HEAD, "robo_rumble", MutationRarity.RARE, "Processing... treats? Treats.", 0xFFADB5BD, 0xFFE63946),
-        CatPart("body_mecha", "Mecha Plating", PartSlot.BODY, "robo_rumble", MutationRarity.EPIC, "Dents instantly under a belly rub.", 0xFF6C757D, 0xFFADB5BD),
-        CatPart("wing_gear_arms", "Gear Arms", PartSlot.WING, "robo_rumble", MutationRarity.RARE, "Squeaks only when you are sleeping.", 0xFF8D99AE, 0xFFFFC300),
-        CatPart("head_angler", "Lure Light", PartSlot.HEAD, "deep_sea", MutationRarity.EPIC, "Glows brighter near the fridge.", 0xFF264653, 0xFFFFE66D),
-        CatPart("body_pearl_shell", "Scallop Shell", PartSlot.BODY, "deep_sea", MutationRarity.RARE, "Opens only for sardines.", 0xFFF4A6B7, 0xFFFFD6E0),
-        CatPart("wing_coral_fins", "Coral Fins", PartSlot.WING, "deep_sea", MutationRarity.CURSED, "Sways to an unheard sea shanty.", 0xFFFF6F91, 0xFFFFC75F),
+        // ---- 7. Wrong Species -------------------------------------------------------------
+        cat("cat_o_saurus", "Cat-o-saurus", "wrong_species", E, "dino_green", look("dinohood", 0xFF6BBF59, 0xFFF2CC8F),
+            look("dino", 0xFF6BBF59, 0xFFF2CC8F), look("dino", 0xFF6BBF59, 0xFFF2CC8F), "Tiny arms, maximum chaos."),
+        cat("sharky", "Sharky", "wrong_species", E, "blue_grey", look("sharkhood", 0xFF8D99AE, 0xFFEDF2F4),
+            look("shark", 0xFF8D99AE, 0xFFEDF2F4), look("fin", 0xFF8D99AE, 0xFFEDF2F4), "Hates bath time. Ironic."),
+        cat("raptor_ruby", "Raptor Ruby", "wrong_species", E, "ginger", look("dinohood", 0xFFE76F51, 0xFFF4A261),
+            look("dino", 0xFFE76F51, 0xFFF4A261), look("dino", 0xFFE76F51, 0xFFF4A261), "Hunts in packs of one."),
+        cat("hammerhead_hank", "Hammerhead Hank", "wrong_species", L, "cyan_chrome", look("sharkhood", 0xFF2A9D8F, 0xFFE9F5F3),
+            look("shark", 0xFF2A9D8F, 0xFFE9F5F3), look("fin", 0xFF2A9D8F, 0xFFE9F5F3), "Somehow still afraid of cucumbers."),
+        cat("axolotl_ali", "Axolotl Ali", "wrong_species", L, "pink", look("gills", 0xFFFF9EBB, 0xFFFF5D8F),
+            look("shark", 0xFFFFB3C9, 0xFFFF5D8F), look("fin", 0xFFFF9EBB, 0xFFFF5D8F), "Frilly pink fins, zero braincells."),
+        cat("mer_meow", "Mer-Meow", "wrong_species", X, "violet", look("gills", 0xFF6C5CE7, 0xFF5CE1CE),
+            look("shark", 0xFF6C5CE7, 0xFF5CE1CE), look("fin", 0xFF6C5CE7, 0xFF5CE1CE), "Sings to sailors. Wants snacks."),
+
+        // ---- 8. Myths & Legends -----------------------------------------------------------
+        cat("bastet", "Bastet", "myths_legends", E, "sand", look("pharaoh", 0xFFF4D35E, 0xFF2D6A9F),
+            look("royalcape", 0xFF2D6A9F, 0xFFF4D35E), look("stick", 0, 0xFFF4D35E), "Accepts offerings of salmon."),
+        cat("sphinxy", "Sphinxy", "myths_legends", E, "sand", look("pharaoh", 0xFF2D6A9F, 0xFFF4D35E),
+            look("robe", 0xFFF4D35E, 0xFF2D6A9F), look("curl", 0, 0xFF2D6A9F), "Asks riddles. Never answers yours."),
+        cat("kitsune_kiko", "Kitsune Kiko", "myths_legends", L, "white", look("headband", 0xFFE63946, 0xFFFFFFFF),
+            look("robe", 0xFFF8F4EE, 0xFFE63946), look("nine", 0, 0xFFF4A261), "Nine tails, nine times the shedding."),
+        cat("nemean_leo", "Nemean Leo", "myths_legends", L, "golden", look("mane", 0xFFC8791F, 0xFFF4A261),
+            look("armor", 0xFFD9962B, 0xFFF4D35E), look("fluffy", 0, 0xFFC8791F), "Impossible to scratch. Tries anyway."),
+        cat("odins_ash", "Odin's Ash", "myths_legends", L, "grey_tabby", look("helmet", 0xFF9AA5B1, 0xFFF4D35E),
+            look("armor", 0xFF5A6B7B, 0xFFF4D35E), look("bolt", 0xFFF4D35E, 0xFFFFFFFF), "Brings thunder and one loud meow."),
+        cat("anubis", "Anubis", "myths_legends", X, "black", look("pharaoh", 0xFF1A1A24, 0xFFF4D35E),
+            look("royalcape", 0xFF1A1A24, 0xFFF4D35E), look("devil", 0, 0xFFF4D35E), "Weighs your heart against a treat."),
+
+        // ---- 9. Dark Claws ----------------------------------------------------------------
+        cat("emo_eddie", "Emo Eddie", "dark_claws", U, "black", look("sleepy"),
+            look("hoodie", 0xFF2B2B3A, 0xFF8E8EA8), look("ring", 0, 0xFF8E8EA8), "Hisses softly at upbeat pop songs."),
+        cat("punk_penny", "Punk Penny", "dark_claws", U, "pink", look("mohawk", 0xFFFF4FD8, 0xFF3DE0FF),
+            look("leather", 0xFF2A2A33, 0xFFC0C0D0), look("bolt", 0xFFFF4FD8, 0xFFFFFFFF), "Safety pins everywhere. Safety nowhere."),
+        cat("goth_gus", "Goth Gus", "dark_claws", R, "blue_grey", look("shades", 0xFF111111, 0xFF8E44AD),
+            look("leather", 0xFF1F1F28, 0xFF8E44AD), look("devil", 0, 0xFF8E44AD), "It's not a phase, human."),
+        cat("riot_rina", "Riot Rina", "dark_claws", R, "calico", look("bandana", 0xFF2A2A33, 0xFFE63946),
+            look("vest", 0xFF2A2A33, 0xFFE63946), look("ribbon", 0xFFE63946, 0xFF2A2A33), "Knocks things off shelves in protest."),
+        cat("nyx_nightfang", "Nyx Nightfang", "dark_claws", R, "violet", look("headphones", 0xFF2A2A33, 0xFF9B5DE5),
+            look("cloak", 0xFF1B1030, 0xFF9B5DE5), look("devil", 0, 0xFF9B5DE5), "Only comes out for midnight tuna."),
+        cat("reaper_rae", "Reaper Rae", "dark_claws", E, "midnight", look("sleepy"),
+            look("cloak", 0xFF0F0F1A, 0xFFE63946), look("bone", 0xFFF2EEE0, 0xFFE63946), "Collects the last of your snacks."),
+
+        // ---- 10. Sky Paws -----------------------------------------------------------------
+        cat("cloud_cadet", "Cloud Cadet", "sky_paws", U, "white", look("cap", 0xFF3A86FF, 0xFFFFD166),
+            look("flightsuit", 0xFF3A86FF, 0xFFFFD166), look("ribbon", 0xFFFFD166, 0xFF3A86FF), "Still has training wheels on the jetpack."),
+        cat("ace_ambrose", "Ace Ambrose", "sky_paws", R, "ginger", look("cap", 0xFF6B705C, 0xFFFFB703),
+            look("flightsuit", 0xFF6B705C, 0xFFFFB703), look("stick", 0, 0xFFFFB703), "Zoomies at Mach 2."),
+        cat("captain_zoomies", "Captain Zoomies", "sky_paws", R, "grey_tabby", look("helmet", 0xFFE63946, 0xFFFCA311),
+            look("flightsuit", 0xFFE63946, 0xFFFCA311), look("flame", 0xFFE63946, 0xFFFCA311), "Powered by pure liquid DnB."),
+        cat("astro_nova", "Astro Nova", "sky_paws", E, "white", look("helmet", 0xFFE8EEF5, 0xFF3A86FF),
+            look("spacesuit", 0xFFE8EEF5, 0xFF3A86FF), look("cable", 0xFFE8EEF5, 0xFF3A86FF), "One small step for cat."),
+        cat("rocket_rue", "Rocket Rue", "sky_paws", E, "pink", look("visor", 0xFFFF70A6, 0xFFFFE066),
+            look("spacesuit", 0xFFFF70A6, 0xFFFFE066), look("flame", 0xFFFF70A6, 0xFFFFE066), "Countdown? She's already gone."),
+        cat("orbit_otis", "Orbit Otis", "sky_paws", L, "mint", look("antennae", 0xFF7FD99B, 0xFFFFE066),
+            look("spacesuit", 0xFF3A4A5E, 0xFF7FD99B), look("cable", 0xFF3A4A5E, 0xFF7FD99B), "Not from around here. Loves tuna."),
+
+        // ---- 11. Garden Mew ---------------------------------------------------------------
+        cat("sprout", "Sprout", "garden_mew", C, "cream_tabby", look("sprout", 0xFF70E000, 0xFF80B918),
+            look("overalls", 0xFF6B9E3A, 0xFFF5E6C8), look("leaf", 0xFF55A630, 0xFFAACC00), "Grows one leaf per nap."),
+        cat("daisy", "Daisy", "garden_mew", C, "white", look("flowercrown", 0xFFFFFFFF, 0xFFFFD166),
+            look("apron", 0xFFF7E8A4, 0xFFE8A0BF), look("leaf", 0xFF70B544, 0xFFAACC00), "Smells of sunshine and fresh cream."),
+        cat("farmer_fig", "Farmer Fig", "garden_mew", U, "chocolate", look("strawhat", 0xFFE3C16F, 0xFFC0392B),
+            look("overalls", 0xFF3A6EA5, 0xFFE3C16F), look("ring", 0, 0xFF5A3A1A), "Plows the couch. Plants the seeds."),
+        cat("chef_basil", "Chef Basil", "garden_mew", U, "calico", look("chef", 0xFFFFFFFF, 0xFFE9ECEF),
+            look("chefcoat", 0xFFFFFFFF, 0xFF2A9D8F), look("leaf", 0xFF55A630, 0xFFAACC00), "Garden-to-bowl, fresh daily."),
+        cat("petal", "Petal", "garden_mew", U, "pink", look("flowercrown", 0xFFFF8FB1, 0xFFFFD166),
+            look("sweater", 0xFFB7E4C7, 0xFFFFFFFF), look("leaf", 0xFF80B918, 0xFFAACC00), "Blooms when you pet her."),
+        cat("moss", "Moss", "garden_mew", R, "mint", look("sprout", 0xFF2D6A4F, 0xFF95D5B2),
+            look("cloak", 0xFF40916C, 0xFF95D5B2), look("leaf", 0xFF2D6A4F, 0xFF95D5B2), "Sunbathes on the windowsill for 14 hours."),
+
+        // ---- 12. Solar Lions --------------------------------------------------------------
+        cat("sunny", "Sunny", "solar_lions", E, "golden", look("mane", 0xFFF9A826, 0xFFFB5607),
+            look("cape", 0xFFE85D04, 0xFFFFD166), look("fluffy", 0, 0xFFFB5607), "Basks. Nothing else. Basks."),
+        cat("solstice", "Solstice", "solar_lions", L, "golden", look("mane", 0xFFF9A826, 0xFFFB5607),
+            look("royalcape", 0xFFE85D04, 0xFFFFD166), look("flame", 0xFFF9A826, 0xFFFFE66D), "Blindingly majestic, still chases dust."),
+        cat("lunara", "Lunara", "solar_lions", L, "white", look("mane", 0xFFB8C7E6, 0xFF7C8CC4),
+            look("royalcape", 0xFF5C6BC0, 0xFFE8EAF6), look("fluffy", 0, 0xFFB8C7E6), "Sheds silver moondust everywhere."),
+        cat("aurelius", "Aurelius", "solar_lions", L, "golden", look("crown", 0xFFFFD166, 0xFFE85D04),
+            look("armor", 0xFFFFD166, 0xFFE85D04), look("flame", 0xFFFFD166, 0xFFE85D04), "Gold-plated. Mostly in his own mind."),
+        cat("nova_leo", "Nova Leo", "solar_lions", X, "midnight", look("mane", 0xFF5B21B6, 0xFFF472B6),
+            look("cape", 0xFF2E1065, 0xFFF472B6), look("flame", 0xFF7C3AED, 0xFFF472B6), "Contains a tiny purring galaxy."),
+        cat("eclipse", "Eclipse", "solar_lions", X, "black", look("mane", 0xFFF9A826, 0xFF111827),
+            look("royalcape", 0xFF111827, 0xFFF9A826), look("flame", 0xFF111827, 0xFFF9A826), "Swallows the sun, still wants dinner."),
     )
 
-    private val partsById: Map<String, CatPart> = parts.associateBy { it.id }
-    val heads: List<CatPart> = parts.filter { it.slot == PartSlot.HEAD }
-    val bodies: List<CatPart> = parts.filter { it.slot == PartSlot.BODY }
-    val wings: List<CatPart> = parts.filter { it.slot == PartSlot.WING }
+    private val catsById: Map<String, CatDef> = cats.associateBy { it.id }
 
-    fun getPart(id: String): CatPart = partsById[id] ?: parts.first()
+    fun findCat(id: String): CatDef? = catsById[id]
+    fun getCat(id: String): CatDef = catsById[id] ?: cats.first()
 
-    val cheevos: List<CheevoDef> = listOf(
-        CheevoDef("hatch_1", "First Crack", "Hatch your very first strange feline egg.", 1, 2, 50),
-        CheevoDef("hatch_10", "Cat Whisperer", "Hatch 10 mutated kittens in your nest.", 10, 4, 150),
-        CheevoDef("hatch_30", "Feline Chaos", "Hatch 30 eggs across any lineage.", 30, 8, 400),
-        CheevoDef("hatch_100", "Egg Tycoon", "Hatch 100 eggs. Your nest is a factory now.", 100, 12, 800),
-        CheevoDef("void_5", "Feed The Void", "Yeet 5 cats into The Void Hole.", 5, 3, 100),
-        CheevoDef("void_20", "Abyssal Butler", "Sacrifice 20 cats to keep the nest cozy.", 20, 6, 300),
-        CheevoDef("parts_6", "Weird Science", "Discover 6 unique mutated cat parts.", 6, 3, 120),
-        CheevoDef("parts_18", "Grimoire Scholar", "Discover 18 mutated parts in the Cat Grimoire.", 18, 7, 350),
-        CheevoDef("parts_48", "Mutation Maniac", "Discover 48 mutated parts in the Cat Grimoire.", 48, 12, 600),
-        CheevoDef("parts_36", "Supreme Geneticist", "Unlock all ${parts.size} mutated feline parts!", parts.size, 25, 1500),
-        CheevoDef("set_1", "Prophecy Fulfilled", "Complete your first Prophecy Set.", 1, 5, 250),
-        CheevoDef("set_5", "Collector of Curios", "Complete 5 Prophecy Sets in the Grimoire.", 5, 15, 750),
-        CheevoDef("set_10", "Grimoire Master", "Complete 10 Prophecy Sets.", 10, 25, 1500),
-        CheevoDef("set_20", "Prophecy Legend", "Complete 20 Prophecy Sets.", 20, 40, 3000),
-        CheevoDef("rarity_legendary", "Golden Purr", "Hatch a Legendary or Cursed cat.", 1, 6, 300),
-        CheevoDef("streak_3", "Loyal Human", "Claim Daily Treats 3 days in a row.", 3, 5, 200),
+    // ------------------------------------------------------------------- sets
+
+    private fun set(id: String, name: String, subtitle: String, reward: Long, signature: String) =
+        CatSetDef(id, name, subtitle, reward, signature, cats.filter { it.setId == id }.map { it.id })
+
+    val sets: List<CatSetDef> = listOf(
+        set("kitty_kitties", "Kitty Kitties", "Just normal, totally unmutated housecats.", 2, "sir_biscuit"),
+        set("neighborhood", "Neighborhood", "Alley kings, bodega guards and street style.", 3, "alley_al"),
+        set("cat_dimension", "Cat Dimension", "Neon felines slipping between laser pointers.", 5, "laser_lenny"),
+        set("horrors", "Horrors", "Fangs, bandages and unsettling purrs.", 5, "count_meowla"),
+        set("cat_ages", "Cat Ages", "Knights, bards, wizards and fluffy royalty.", 4, "merlin_meow"),
+        set("pirates_ninjas", "Pirates vs Ninjas", "Swashbuckling claws and midnight roof runners.", 4, "captain_clawbeard"),
+        set("wrong_species", "Wrong Species", "Wait... did that hatch from a cat egg?", 6, "sharky"),
+        set("myths_legends", "Myths & Legends", "Ancient guardians demanding 3 AM tributes.", 7, "kitsune_kiko"),
+        set("dark_claws", "Dark Claws", "It's not a phase. Pass the midnight tuna.", 4, "goth_gus"),
+        set("sky_paws", "Sky Paws", "High-altitude zoomies, zero FAA clearance.", 5, "astro_nova"),
+        set("garden_mew", "Garden Mew", "Photosynthesizing nap enthusiasts.", 3, "sprout"),
+        set("solar_lions", "Solar Lions", "Radiant apex purr-dators forged in starlight.", 10, "solstice"),
     )
 
-    val charms: List<CharmDef> = listOf(
-        CharmDef("mutation", "Lucky Collar", "Boosts chance of wild rarity mutations when laying eggs (+6% per level).", 10, 80),
-        CharmDef("speed", "Warm Sunbeam Lamp", "Speeds up egg incubation timers (-8% hatch time per level).", 10, 75),
-        CharmDef("capacity", "Cozy Cat Tree", "Increases max cats allowed in your nest (+2 slots per level).", 10, 110),
-        CharmDef("whiskers", "Golden Jingle Bell", "Earns bonus Whiskers when sacrificing cats (+15% per level).", 10, 90),
-    )
+    private val setsById: Map<String, CatSetDef> = sets.associateBy { it.id }
+    fun getSet(id: String): CatSetDef = setsById[id] ?: sets.first()
+
+    fun isSetComplete(set: CatSetDef, discovered: Set<String>): Boolean =
+        set.catIds.all { it in discovered }
+
+    // ---------------------------------------------------------- daily rewards
 
     val dailyRewards: List<DailyRewardDef> = listOf(
-        DailyRewardDef(1, "Day 1", whiskers = 100, catnipBills = 1),
-        DailyRewardDef(2, "Day 2", whiskers = 150, catnipBills = 2),
-        DailyRewardDef(3, "Day 3", whiskers = 220, catnipBills = 2),
-        DailyRewardDef(4, "Day 4", whiskers = 300, catnipBills = 3),
-        DailyRewardDef(5, "Day 5", whiskers = 400, catnipBills = 4),
-        DailyRewardDef(6, "Day 6", whiskers = 550, catnipBills = 5),
-        DailyRewardDef(7, "Day 7", whiskers = 800, catnipBills = 8, grantsMysteryEgg = true),
+        DailyRewardDef(1, "Day 1", whiskers = 100, yarn = 1),
+        DailyRewardDef(2, "Day 2", whiskers = 150, yarn = 2),
+        DailyRewardDef(3, "Day 3", whiskers = 220, yarn = 2),
+        DailyRewardDef(4, "Day 4", whiskers = 300, yarn = 3),
+        DailyRewardDef(5, "Day 5", whiskers = 400, yarn = 4),
+        DailyRewardDef(6, "Day 6", whiskers = 550, yarn = 5),
+        DailyRewardDef(7, "Day 7", whiskers = 800, yarn = 8, grantsMysteryEgg = true),
     )
 }
 
 object CatGenetics {
-    private val prefixes = listOf(
-        "Sir", "Lord", "Captain", "Princess", "Doctor", "Professor", "Baron",
-        "DJ", "Tiny", "Mega", "Count", "Agent", "Chef", "Astro", "Spooky", "Lil"
-    )
-    private val cores = listOf(
-        "Whiskers", "Blep", "Gloompus", "Noodle", "Biscuit", "Hairball", "Mochi",
-        "Gremlin", "Paws", "Tuna", "Cheddar", "Mittens", "Chaos", "Pickles",
-        "Sprout", "Croissant", "Beans", "Zapper", "Sphinx", "Waffles"
-    )
-    private val suffixes = listOf("", "", "", " III", " Jr.", " Prime", " X", " 9000", " Esq.")
 
-    fun generateName(): String =
-        "${prefixes.random()} ${cores.random()}${suffixes.random()}".trim()
-
-    data class BredEggTraits(
-        val headId: String,
-        val bodyId: String,
-        val wingId: String,
+    data class BredEgg(
+        val speciesId: String,
         val rarity: MutationRarity,
         val durationSeconds: Long,
     )
 
+    private fun <T> weightedPick(items: List<T>, weight: (T) -> Double): T {
+        val total = items.sumOf(weight)
+        var roll = Random.nextDouble() * total
+        for (item in items) {
+            roll -= weight(item)
+            if (roll <= 0.0) return item
+        }
+        return items.last()
+    }
+
+    /**
+     * Rolls which cat is inside a new egg.
+     *  - Half of the time the egg "runs in the family": it comes from a set one of the
+     *    cats in the nest belongs to, so a themed nest makes themed eggs.
+     *  - Otherwise it is a fully random roll over every cat.
+     * [rarityFloor] guarantees a minimum rarity (Hairball Soup, day-7 reward).
+     */
     fun breedEgg(
         nestCats: List<CatEntity>,
-        mutationLevel: Int,
-        speedLevel: Int,
+        rarityFloor: MutationRarity? = null,
         soupBoosted: Boolean = false,
-        guaranteedRarityFloor: MutationRarity? = null,
-    ): BredEggTraits {
-        val parentA = nestCats.randomOrNull()
-        val parentB = nestCats.randomOrNull()
+    ): BredEgg {
+        val floorRank = rarityFloor?.rank ?: 0
+        val eligible = CatCatalog.cats.filter { it.rarity.rank >= floorRank }
+        val rareBoost = if (soupBoosted) 1.7 else 1.0
+        fun weightOf(def: CatDef): Double =
+            def.rarity.weight * (if (def.rarity.rank >= MutationRarity.RARE.rank) rareBoost else 1.0)
 
-        val mutateChance = (0.28 + mutationLevel * 0.055 + if (soupBoosted) 0.35 else 0.0).coerceAtMost(0.92)
+        val parentSets = nestCats.mapNotNull { CatCatalog.findCat(it.speciesId)?.setId }
+        val family = parentSets.isNotEmpty() && Random.nextDouble() < 0.5
 
-        fun pickSlot(slot: PartSlot, idA: String?, idB: String?): CatPart {
-            val pool = when (slot) {
-                PartSlot.HEAD -> CatCatalog.heads
-                PartSlot.BODY -> CatCatalog.bodies
-                PartSlot.WING -> CatCatalog.wings
-            }
-            val inheritedId = listOfNotNull(idA, idB).randomOrNull()
-            val shouldMutate = inheritedId == null || Random.nextDouble() < mutateChance
-            if (!shouldMutate) {
-                return CatCatalog.getPart(inheritedId)
-            }
-            // Weighted rarity mutation roll
-            val rareBonus = mutationLevel * 0.025 + if (soupBoosted) 0.28 else 0.0
-            val roll = Random.nextDouble()
-            val targetRarity = when {
-                guaranteedRarityFloor != null && guaranteedRarityFloor.rank >= MutationRarity.RARE.rank -> {
-                    when {
-                        roll < 0.14 -> MutationRarity.CURSED
-                        roll < 0.34 -> MutationRarity.LEGENDARY
-                        roll < 0.65 -> MutationRarity.EPIC
-                        else -> MutationRarity.RARE
-                    }
-                }
-                roll < (0.04 + rareBonus * 0.35) -> MutationRarity.CURSED
-                roll < (0.10 + rareBonus * 0.65) -> MutationRarity.LEGENDARY
-                roll < (0.22 + rareBonus * 0.90) -> MutationRarity.EPIC
-                roll < (0.44 + rareBonus) -> MutationRarity.RARE
-                roll < 0.75 -> MutationRarity.UNCOMMON
-                else -> MutationRarity.COMMON
-            }
-            val candidates = pool.filter { it.rarity == targetRarity }
-            return (if (candidates.isNotEmpty()) candidates else pool).random()
-        }
-
-        val head = pickSlot(PartSlot.HEAD, parentA?.headId, parentB?.headId)
-        val body = pickSlot(PartSlot.BODY, parentA?.bodyId, parentB?.bodyId)
-        val wing = pickSlot(PartSlot.WING, parentA?.wingId, parentB?.wingId)
-
-        val highest = listOf(head.rarity, body.rarity, wing.rarity).maxBy { it.rank }
-        val finalRarity = if (guaranteedRarityFloor != null && highest.rank < guaranteedRarityFloor.rank) {
-            guaranteedRarityFloor
+        val familyPool = if (family) {
+            val setId = parentSets.random()
+            eligible.filter { it.setId == setId }
         } else {
-            highest
+            emptyList()
         }
 
-        val baseSec = when (finalRarity) {
-            MutationRarity.COMMON -> 5L
-            MutationRarity.UNCOMMON -> 7L
-            MutationRarity.RARE -> 10L
-            MutationRarity.EPIC -> 14L
-            MutationRarity.LEGENDARY -> 18L
-            MutationRarity.CURSED -> 20L
+        val chosen: CatDef = if (familyPool.isNotEmpty()) {
+            weightedPick(familyPool, ::weightOf)
+        } else {
+            // roll the rarity tier first so rare cats keep their intended odds
+            val tiers = MutationRarity.entries.filter { it.rank >= floorRank }
+            val tier = weightedPick(tiers) { t ->
+                t.weight * (if (t.rank >= MutationRarity.RARE.rank) rareBoost else 1.0)
+            }
+            eligible.filter { it.rarity == tier }.ifEmpty { eligible }.random()
         }
-        val speedFactor = (1.0 - speedLevel * 0.075).coerceAtLeast(0.25)
-        val finalSeconds = (baseSec * speedFactor).toLong().coerceAtLeast(3L)
-
-        return BredEggTraits(
-            headId = head.id,
-            bodyId = body.id,
-            wingId = wing.id,
-            rarity = finalRarity,
-            durationSeconds = finalSeconds,
-        )
+        return BredEgg(chosen.id, chosen.rarity, chosen.rarity.hatchSeconds)
     }
 }

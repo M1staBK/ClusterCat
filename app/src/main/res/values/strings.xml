@@ -1,14 +1,12 @@
 <resources>
     <string name="app_name">Clustercat</string>
     <string name="grimoire_title">CAT GRIMOIRE</string>
-    <string name="grimoire_subtitle">Breed the cats prophesized in each set.</string>
+    <string name="grimoire_subtitle">Find every cat prophesized in each set.</string>
     <string name="tab_sets">Sets</string>
-    <string name="tab_parts">Parts</string>
-    <string name="tab_cheevos">Cheevos</string>
-    <string name="tab_charms">Charms</string>
+    <string name="tab_cats">Cats</string>
     <string name="void_hole_label">THE VOID</string>
     <string name="cauldron_label">HAIRBALL SOUP</string>
-    <string name="hatch_ready">Ready!</string>
+    <string name="hatch_ready">Open it!</string>
     <string name="daily_rewards_title">DAILY TREATS</string>
     <string name="saved_badge">Saved on device</string>
 </resources>

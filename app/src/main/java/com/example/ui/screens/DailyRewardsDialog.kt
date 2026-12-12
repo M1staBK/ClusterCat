@@ -36,7 +36,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.game.CatCatalog
 import com.example.game.PlayerProfile
-import com.example.ui.components.CatnipBillIcon
+import com.example.ui.components.YarnIcon
 import com.example.ui.components.SketchyCard
 import com.example.ui.components.SketchyCloseButton
 import com.example.ui.components.WhiskerFeatherIcon
@@ -92,7 +92,7 @@ fun DailyRewardsDialog(
                 }
 
                 Text(
-                    text = "Current Streak: ${profile.dailyStreak} days • Come back daily for bonus Catnip Bills!",
+                    text = "Current Streak: ${profile.dailyStreak} days • Come back daily for bonus Yarn!",
                     style = MaterialTheme.typography.bodyMedium.copy(color = InkCharcoal),
                     textAlign = TextAlign.Center,
                 )
@@ -136,8 +136,8 @@ fun DailyRewardsDialog(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                CatnipBillIcon()
-                                Text("+${reward.catnipBills}", style = MaterialTheme.typography.labelSmall.copy(color = InkBlack))
+                                YarnIcon()
+                                Text("+${reward.yarn}", style = MaterialTheme.typography.labelSmall.copy(color = InkBlack))
                             }
                             if (reward.grantsMysteryEgg) {
                                 Text(

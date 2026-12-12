@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -43,13 +44,15 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ui.theme.CatnipGreen
+import com.example.ui.theme.YarnPink
+import com.example.ui.theme.YarnPinkDark
 import com.example.ui.theme.GoldCompleted
 import com.example.ui.theme.HudPillDark
 import com.example.ui.theme.InkBlack
@@ -184,35 +187,43 @@ fun WhiskerFeatherIcon(modifier: Modifier = Modifier) {
     }
 }
 
+/** A ball of yarn with a loose strand. Replaces the old catnip bill currency icon. */
 @Composable
-fun CatnipBillIcon(modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier.size(20.dp)) {
+fun YarnIcon(modifier: Modifier = Modifier, iconSize: Dp = 22.dp) {
+    Canvas(modifier = modifier.size(iconSize)) {
         val w = size.width
         val h = size.height
-        drawRoundRect(
-            color = CatnipGreen,
-            topLeft = Offset(w * 0.08f, h * 0.22f),
-            size = Size(w * 0.84f, h * 0.56f),
-            cornerRadius = CornerRadius(4f, 4f),
-        )
-        drawRoundRect(
-            color = InkBlack,
-            topLeft = Offset(w * 0.08f, h * 0.22f),
-            size = Size(w * 0.84f, h * 0.56f),
-            cornerRadius = CornerRadius(4f, 4f),
-            style = Stroke(width = 2.2f),
-        )
-        drawCircle(
-            color = ParchmentCream,
-            radius = h * 0.16f,
-            center = Offset(w * 0.5f, h * 0.5f),
-        )
-        drawCircle(
-            color = InkBlack,
-            radius = h * 0.16f,
-            center = Offset(w * 0.5f, h * 0.5f),
-            style = Stroke(width = 1.6f),
-        )
+        val c = Offset(w * 0.46f, h * 0.48f)
+        val r = w * 0.38f
+        val ball = Path().apply { addOval(Rect(c.x - r, c.y - r, c.x + r, c.y + r)) }
+
+        // loose strand curling out of the ball (drawn first, ball sits on top)
+        val strand = Path().apply {
+            moveTo(c.x + r * 0.55f, c.y + r * 0.8f)
+            cubicTo(w * 0.78f, h * 1.02f, w * 1.02f, h * 0.82f, w * 0.82f, h * 0.74f)
+        }
+        drawPath(strand, InkBlack, style = Stroke(width = w * 0.15f, cap = StrokeCap.Round))
+        drawPath(strand, YarnPink, style = Stroke(width = w * 0.08f, cap = StrokeCap.Round))
+
+        drawCircle(YarnPink, r, c)
+        clipPath(ball) {
+            // wound bands
+            for (k in -1..1) {
+                val y = c.y + k * r * 0.62f
+                val band = Path().apply {
+                    moveTo(c.x - r * 1.1f, y - r * 0.3f)
+                    quadraticTo(c.x, y + r * 0.55f, c.x + r * 1.1f, y - r * 0.3f)
+                }
+                drawPath(band, YarnPinkDark, style = Stroke(width = w * 0.055f, cap = StrokeCap.Round))
+            }
+            val cross = Path().apply {
+                moveTo(c.x - r * 0.75f, c.y - r * 1.0f)
+                quadraticTo(c.x + r * 0.1f, c.y, c.x + r * 0.6f, c.y + r * 1.0f)
+            }
+            drawPath(cross, YarnPinkDark, style = Stroke(width = w * 0.05f, cap = StrokeCap.Round))
+            drawCircle(Color.White.copy(alpha = 0.45f), r * 0.2f, Offset(c.x - r * 0.38f, c.y - r * 0.42f))
+        }
+        drawCircle(InkBlack, r, c, style = Stroke(width = w * 0.075f))
     }
 }
 
@@ -253,20 +264,18 @@ fun GrimoireBookmarkTab(
                 )
             }
             .clickable(role = Role.Tab, onClick = onClick)
-            // Keep the label in the upper part of the ribbon so the page sheet can never cover it
-            .padding(start = 2.dp, end = 2.dp, top = 12.dp, bottom = 16.dp),
-        contentAlignment = Alignment.Center,
+            .padding(horizontal = 6.dp, vertical = 8.dp),
+        contentAlignment = Alignment.BottomCenter,
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge.copy(
                 color = InkBlack,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                fontSize = 12.sp,
+                fontSize = 13.sp,
             ),
             maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Clip,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

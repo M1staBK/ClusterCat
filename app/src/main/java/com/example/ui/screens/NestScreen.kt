@@ -1,22 +1,12 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,7 +16,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,24 +24,17 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.CardGiftcard
-import androidx.compose.material.icons.filled.CloudDone
-import androidx.compose.material.icons.filled.CloudOff
-import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.LocalFireDepartment
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -63,31 +45,17 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.IntOffset
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlin.math.PI
-import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.hypot
-import kotlin.math.sin
-import kotlin.random.Random
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -101,18 +69,18 @@ import com.example.data.HatchOutcome
 import com.example.game.CatCatalog
 import com.example.game.CatEntity
 import com.example.game.EggEntity
-import com.example.game.MutationRarity
 import com.example.game.PlayerProfile
 import com.example.game.UiState
 import com.example.ui.components.CatSprite
-import com.example.ui.components.CatnipBillIcon
 import com.example.ui.components.CurrencyPill
 import com.example.ui.components.EggSprite
 import com.example.ui.components.EqualizerBars
+import com.example.ui.components.RoomBackdrop
 import com.example.ui.components.SketchyCard
 import com.example.ui.components.SketchyCloseButton
 import com.example.ui.components.VoidHoleSprite
 import com.example.ui.components.WhiskerFeatherIcon
+import com.example.ui.components.YarnIcon
 import com.example.ui.theme.GoldCompleted
 import com.example.ui.theme.HudPillDark
 import com.example.ui.theme.InkBlack
@@ -122,15 +90,14 @@ import com.example.ui.theme.MintRibbonActive
 import com.example.ui.theme.MintRibbonInactive
 import com.example.ui.theme.NestBackdropBottom
 import com.example.ui.theme.NestBackdropTop
-import com.example.ui.theme.NestMoss
-import com.example.ui.theme.NestStraw
-import com.example.ui.theme.NestStrawDark
 import com.example.ui.theme.ParchmentCream
 import com.example.ui.theme.ParchmentWarm
 import com.example.ui.theme.RarityCursed
 import com.example.ui.theme.VoidMagenta
 import com.example.ui.theme.VoidPurple
 import com.example.viewmodel.GameViewModel
+
+private const val EGG_SLOTS = 4
 
 @Composable
 fun NestScreen(
@@ -140,14 +107,15 @@ fun NestScreen(
     val catsState by viewModel.catsState.collectAsStateWithLifecycle()
     val eggsState by viewModel.eggsState.collectAsStateWithLifecycle()
     val nowEpochMs by viewModel.nowEpochMs.collectAsStateWithLifecycle()
+    val nextLayAtMs by viewModel.nextLayAtMs.collectAsStateWithLifecycle()
     val hatchCelebration by viewModel.hatchCelebration.collectAsStateWithLifecycle()
     val statusBanner by viewModel.statusBanner.collectAsStateWithLifecycle()
     val soupModeActive by viewModel.soupModeActive.collectAsStateWithLifecycle()
     val soupSelectedIds by viewModel.soupSelectedIds.collectAsStateWithLifecycle()
     val musicEnabled by viewModel.audioEngine.musicEnabled.collectAsStateWithLifecycle()
-    val trackName by viewModel.audioEngine.currentTrackName.collectAsStateWithLifecycle()
 
-    var showGrimoire by remember { mutableStateOf<GrimoireTab?>(null) }
+    var showGrimoire by remember { mutableStateOf(false) }
+    var showRoomEditor by remember { mutableStateOf(false) }
     var showDailyDialog by remember { mutableStateOf(false) }
     var inspectedCat by remember { mutableStateOf<CatEntity?>(null) }
 
@@ -195,10 +163,6 @@ fun NestScreen(
                     }
                 } else {
                     val dailyAvailable = viewModel.canClaimDaily(profile)
-                    val claimableCheevoCount = CatCatalog.cheevos.count { cheevo ->
-                        cheevo.id !in profile.claimedCheevoIds &&
-                            viewModel.computeCheevoProgress(cheevo.id, profile, cats) >= cheevo.target
-                    }
 
                     Column(
                         modifier = Modifier
@@ -206,19 +170,15 @@ fun NestScreen(
                             .statusBarsPadding()
                             .navigationBarsPadding(),
                     ) {
-                        // Top HUD Bar
                         TopHudBar(
                             profile = profile,
                             catCount = cats.size,
                             musicEnabled = musicEnabled,
-                            trackName = trackName,
                             dailyAvailable = dailyAvailable,
                             onToggleMusic = { viewModel.audioEngine.setMusicEnabled(!musicEnabled) },
-                            onNextTrack = { viewModel.audioEngine.nextTrack() },
                             onOpenDaily = { showDailyDialog = true },
                         )
 
-                        // Optional Soup Mode or Feedback Banner
                         AnimatedVisibility(visible = soupModeActive || statusBanner != null) {
                             if (soupModeActive) {
                                 SoupModeBanner(
@@ -246,10 +206,10 @@ fun NestScreen(
                             }
                         }
 
-                        // Center Hand-Drawn Nest Playfield
-                        NestPlayfield(
+                        // The lobby room, with your own wallpaper, floor and furniture
+                        RoomPlayfield(
+                            profile = profile,
                             cats = cats,
-                            soupModeActive = soupModeActive,
                             soupSelectedIds = soupSelectedIds,
                             onCatTap = { cat ->
                                 if (soupModeActive) {
@@ -262,36 +222,31 @@ fun NestScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth()
-                                .padding(horizontal = 10.dp),
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
                         )
 
-                        // Egg Incubator Tray (up to 4 slots)
+                        // Eggs are laid automatically but only open when you tap them
                         EggIncubatorBar(
                             eggs = eggs,
                             nowEpochMs = nowEpochMs,
-                            nestFull = cats.size >= profile.nestCapacity,
+                            nextLayAtMs = nextLayAtMs,
                             onEggTap = { viewModel.onEggTapped(it) },
                             onRushEgg = { viewModel.rushEgg(it) },
                             onLayEgg = { viewModel.layEggNow() },
                         )
 
-                        // Bottom Action Dock
                         BottomActionDock(
-                            claimableCheevos = claimableCheevoCount,
                             soupModeActive = soupModeActive,
-                            onOpenGrimoire = { showGrimoire = GrimoireTab.SETS },
-                            onOpenCheevos = { showGrimoire = GrimoireTab.CHEEVOS },
-                            onLayEgg = { viewModel.layEggNow() },
+                            onOpenGrimoire = { showGrimoire = true },
+                            onOpenRoom = { showRoomEditor = true },
                             onToggleSoup = { viewModel.toggleSoupMode() },
                         )
                     }
 
-                    // Cat Inspector Sheet
                     inspectedCat?.let { cat ->
                         val liveCat = cats.firstOrNull { it.id == cat.id } ?: cat
                         CatInspectorDialog(
                             cat = liveCat,
-                            profile = profile,
                             onTogglePin = { viewModel.toggleCatPin(liveCat) },
                             onSacrifice = {
                                 viewModel.sacrificeCatToVoid(liveCat)
@@ -301,18 +256,22 @@ fun NestScreen(
                         )
                     }
 
-                    // Grimoire Modal (Sets, Parts, Cheevos, Charms)
-                    showGrimoire?.let { tab ->
+                    if (showGrimoire) {
                         GrimoireModal(
                             profile = profile,
-                            cats = cats,
-                            viewModel = viewModel,
-                            initialTab = tab,
-                            onDismiss = { showGrimoire = null },
+                            onDismiss = { showGrimoire = false },
                         )
                     }
 
-                    // Daily Rewards Modal
+                    if (showRoomEditor) {
+                        RoomEditorSheet(
+                            profile = profile,
+                            onSelectItem = { viewModel.selectRoomItem(it) },
+                            onClearSlot = { viewModel.clearDecorSlot(it) },
+                            onDismiss = { showRoomEditor = false },
+                        )
+                    }
+
                     if (showDailyDialog) {
                         DailyRewardsDialog(
                             profile = profile,
@@ -322,7 +281,6 @@ fun NestScreen(
                         )
                     }
 
-                    // Hatch Celebration Overlay
                     AnimatedVisibility(
                         visible = hatchCelebration != null,
                         enter = fadeIn() + scaleIn(initialScale = 0.85f),
@@ -346,10 +304,8 @@ private fun TopHudBar(
     profile: PlayerProfile,
     catCount: Int,
     musicEnabled: Boolean,
-    trackName: String,
     dailyAvailable: Boolean,
     onToggleMusic: () -> Unit,
-    onNextTrack: () -> Unit,
     onOpenDaily: () -> Unit,
 ) {
     Column(
@@ -363,19 +319,17 @@ private fun TopHudBar(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Left: Currencies (matching Clusterduck screenshot)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 CurrencyPill(
                     valueText = "%,d".format(profile.whiskers),
                     iconContent = { WhiskerFeatherIcon() },
                 )
                 CurrencyPill(
-                    valueText = "%,d".format(profile.catnipBills),
-                    iconContent = { CatnipBillIcon() },
+                    valueText = "%,d".format(profile.yarn),
+                    iconContent = { YarnIcon() },
                 )
             }
 
-            // Right: Music Eq, Daily Rewards, Cloud Account
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -389,18 +343,6 @@ private fun TopHudBar(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         EqualizerBars(active = musicEnabled)
-                    }
-                }
-
-                Surface(
-                    onClick = onNextTrack,
-                    shape = CircleShape,
-                    color = ParchmentWarm,
-                    border = BorderStroke(2.dp, InkBlack),
-                    modifier = Modifier.size(42.dp).testTag("next_track_button"),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Default.SkipNext, contentDescription = "Next song", tint = InkBlack)
                     }
                 }
 
@@ -430,7 +372,6 @@ private fun TopHudBar(
             }
         }
 
-        // Second subtle status strip: Nest Capacity + Sync Status
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -442,7 +383,7 @@ private fun TopHudBar(
                 border = BorderStroke(1.5.dp, InkBlack),
             ) {
                 Text(
-                    text = "Nest: $catCount/${profile.nestCapacity} Cats • Hatched: ${profile.totalHatched}",
+                    text = "Cats: $catCount/${profile.nestCapacity} • Found: ${profile.discoveredCatIds.size}/${CatCatalog.cats.size}",
                     style = MaterialTheme.typography.labelSmall.copy(color = ParchmentCream),
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                 )
@@ -453,7 +394,7 @@ private fun TopHudBar(
                 border = BorderStroke(1.5.dp, InkBlack),
             ) {
                 Text(
-                    text = if (musicEnabled) "\u266A $trackName" else stringResource(R.string.saved_badge),
+                    text = stringResource(R.string.saved_badge),
                     style = MaterialTheme.typography.labelSmall.copy(
                         color = MintProgressFill,
                     ),
@@ -512,232 +453,130 @@ private fun SoupModeBanner(
     }
 }
 
+/**
+ * The lobby: a cozy room (wallpaper, floor, window, furniture all chosen in the Room editor)
+ * with the player's cats wandering on the floor. Cats lower on the floor are drawn bigger and in
+ * front, which gives the little room some depth.
+ */
 @Composable
-private fun NestPlayfield(
+private fun RoomPlayfield(
+    profile: PlayerProfile,
     cats: List<CatEntity>,
-    soupModeActive: Boolean,
     soupSelectedIds: List<String>,
     onCatTap: (CatEntity) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    BoxWithConstraints(modifier = modifier) {
-        val fieldW = maxWidth
-        val fieldH = maxHeight
-
-        // Hand-drawn Cozy Moss & Straw Nest Canvas
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val cx = size.width * 0.5f
-            val cy = size.height * 0.54f
-            val rx = size.width * 0.45f
-            val ry = size.height * 0.40f
-
-            // Outer moss rim
-            drawOval(
-                color = NestMoss,
-                topLeft = Offset(cx - rx * 1.06f, cy - ry * 1.06f),
-                size = Size(rx * 2.12f, ry * 2.12f),
-            )
-            drawOval(
-                color = InkBlack,
-                topLeft = Offset(cx - rx * 1.06f, cy - ry * 1.06f),
-                size = Size(rx * 2.12f, ry * 2.12f),
-                style = Stroke(width = 6f),
-            )
-            // Warm straw bedding
-            drawOval(
-                color = NestStrawDark,
-                topLeft = Offset(cx - rx * 0.94f, cy - ry * 0.92f),
-                size = Size(rx * 1.88f, ry * 1.84f),
-            )
-            drawOval(
-                color = NestStraw,
-                topLeft = Offset(cx - rx * 0.84f, cy - ry * 0.80f),
-                size = Size(rx * 1.68f, ry * 1.60f),
-            )
-            drawOval(
-                color = InkBlack.copy(alpha = 0.35f),
-                topLeft = Offset(cx - rx * 0.84f, cy - ry * 0.80f),
-                size = Size(rx * 1.68f, ry * 1.60f),
-                style = Stroke(width = 3.5f),
-            )
-        }
-
-        if (cats.isEmpty()) {
-            Column(
-                modifier = Modifier.align(Alignment.Center).padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    text = "Your nest is quiet...",
-                    style = MaterialTheme.typography.titleLarge.copy(color = InkBlack),
-                )
-                Text(
-                    text = "Tap Lay Egg below to hatch your first mutated kitty!",
-                    style = MaterialTheme.typography.bodyMedium.copy(color = InkCharcoal),
-                    textAlign = TextAlign.Center,
-                )
-            }
-        } else {
-            val spriteSize = 86.dp
-            val density = LocalDensity.current
-            val fieldWpx = with(density) { fieldW.toPx() }
-            val fieldHpx = with(density) { fieldH.toPx() }
-            val spritePx = with(density) { spriteSize.toPx() }
-            cats.forEachIndexed { index, cat ->
-                WanderingCat(
-                    cat = cat,
-                    index = index,
-                    fieldWpx = fieldWpx,
-                    fieldHpx = fieldHpx,
-                    spriteSize = spriteSize,
-                    spritePx = spritePx,
-                    paused = soupModeActive,
-                    selectedForSoup = cat.id in soupSelectedIds,
-                    onTap = { onCatTap(cat) },
-                )
-            }
-        }
-    }
-}
-
-/**
- * A cat that strolls around the nest on its own: it picks a spot, walks there with a little hop,
- * faces the direction it is heading, then rests for a moment before wandering again.
- */
-@Composable
-private fun WanderingCat(
-    cat: CatEntity,
-    index: Int,
-    fieldWpx: Float,
-    fieldHpx: Float,
-    spriteSize: androidx.compose.ui.unit.Dp,
-    spritePx: Float,
-    paused: Boolean,
-    selectedForSoup: Boolean,
-    onTap: () -> Unit,
-) {
-    val density = LocalDensity.current
-    val rarity = MutationRarity.fromRaw(cat.rarity)
-    val labelPx = with(density) { 18.dp.toPx() }
-
-    // Nest oval (same proportions as the nest that is drawn behind the cats)
-    val nestCx = fieldWpx * 0.5f
-    val nestCy = fieldHpx * 0.54f
-    val rangeX = fieldWpx * 0.45f * 0.78f
-    val rangeY = fieldHpx * 0.40f * 0.70f
-
-    val startX = (fieldWpx - spritePx) * cat.posX.toFloat().coerceIn(0.16f, 0.84f)
-    val startY = (fieldHpx - spritePx - labelPx) * cat.posY.toFloat().coerceIn(0.18f, 0.80f)
-    val posX = remember(cat.id, fieldWpx.toInt()) { Animatable(startX) }
-    val posY = remember(cat.id, fieldHpx.toInt()) { Animatable(startY) }
-    var facingLeft by remember(cat.id) { mutableStateOf(index % 2 == 0) }
-    var walking by remember(cat.id) { mutableStateOf(false) }
-
-    // Newly hatched cats pop into the nest
-    val pop = remember(cat.id) { Animatable(0.2f) }
-    LaunchedEffect(cat.id) {
-        pop.animateTo(1f, spring(dampingRatio = 0.42f, stiffness = Spring.StiffnessMediumLow))
-    }
-
-    // Little hop while walking
-    val hopTransition = rememberInfiniteTransition(label = "cat_hop_${cat.id}")
-    val hop by hopTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(300 + (index % 5) * 25, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "hop",
-    )
-    val hopDp = with(density) { 7.dp.toPx() }
-
-    LaunchedEffect(cat.id, paused, fieldWpx.toInt(), fieldHpx.toInt()) {
-        if (paused || fieldWpx <= 0f || fieldHpx <= 0f) {
-            walking = false
-            return@LaunchedEffect
-        }
-        delay(Random.nextLong(200L, 2200L))
-        while (true) {
-            val angle = Random.nextDouble() * 2.0 * PI
-            val radius = kotlin.math.sqrt(Random.nextDouble()).toFloat()
-            val targetX = (nestCx + cos(angle).toFloat() * rangeX * radius - spritePx / 2f)
-                .coerceIn(0f, (fieldWpx - spritePx).coerceAtLeast(0f))
-            val targetY = (nestCy + sin(angle).toFloat() * rangeY * radius - spritePx * 0.6f)
-                .coerceIn(0f, (fieldHpx - spritePx - labelPx).coerceAtLeast(0f))
-            val dx = targetX - posX.value
-            val dy = targetY - posY.value
-            if (abs(dx) > 4f) facingLeft = dx < 0f
-            val distanceDp = hypot(dx, dy) / density.density
-            val durationMs = (distanceDp / 38f * 1000f).toInt().coerceIn(900, 7000)
-            walking = true
-            val xJob = launch { posX.animateTo(targetX, tween(durationMs, easing = LinearEasing)) }
-            val yJob = launch { posY.animateTo(targetY, tween(durationMs, easing = LinearEasing)) }
-            xJob.join()
-            yJob.join()
-            walking = false
-            delay(Random.nextLong(1200L, 5200L))
-        }
-    }
-
-    Column(
-        modifier = Modifier
-            .offset { IntOffset(posX.value.toInt(), posY.value.toInt()) }
-            .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(16.dp))
-            .then(
-                if (selectedForSoup) {
-                    Modifier
-                        .background(VoidMagenta.copy(alpha = 0.35f))
-                        .border(2.5.dp, GoldCompleted, RoundedCornerShape(16.dp))
-                } else {
-                    Modifier
-                }
-            )
-            .clickable(onClick = onTap)
-            .padding(2.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+    val shape = RoundedCornerShape(22.dp)
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .border(3.5.dp, InkBlack, shape),
     ) {
-        Box(
-            modifier = Modifier.graphicsLayer {
-                val p = pop.value
-                scaleX = (if (facingLeft) -1f else 1f) * p
-                scaleY = p
-                translationY = if (walking) -abs(kotlin.math.sin(hop * PI.toFloat())) * hopDp else 0f
-            },
-        ) {
-            CatSprite(
-                headId = cat.headId,
-                bodyId = cat.bodyId,
-                wingId = cat.wingId,
-                rarity = rarity,
-                size = spriteSize,
-                phaseOffsetMs = index * 317,
-            )
-            if (cat.pinned) {
-                Icon(
-                    imageVector = Icons.Default.Favorite,
-                    contentDescription = "Favorited",
-                    tint = RarityCursed,
-                    modifier = Modifier
-                        .size(18.dp)
-                        .align(Alignment.TopEnd)
-                        .background(ParchmentCream, CircleShape)
-                        .padding(2.dp),
-                )
+        RoomBackdrop(
+            wallId = profile.wallId,
+            floorId = profile.floorId,
+            decorIds = profile.decorIds,
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val fieldW = maxWidth
+            val fieldH = maxHeight
+            val floorTop = fieldH * 0.40f
+
+            if (cats.isEmpty()) {
+                Column(
+                    modifier = Modifier.align(Alignment.Center).padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Surface(
+                        color = ParchmentCream.copy(alpha = 0.92f),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(2.dp, InkBlack),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                text = "Your room is quiet...",
+                                style = MaterialTheme.typography.titleLarge.copy(color = InkBlack),
+                            )
+                            Text(
+                                text = "Open an egg below to meet your first cat!",
+                                style = MaterialTheme.typography.bodyMedium.copy(color = InkCharcoal),
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                }
+            } else {
+                val drawOrder = cats.sortedBy { it.posY }
+                drawOrder.forEachIndexed { index, cat ->
+                    key(cat.id) {
+                        val species = CatCatalog.getCat(cat.speciesId)
+                        val selectedForSoup = cat.id in soupSelectedIds
+                        val normX = cat.posX.toFloat().coerceIn(0.03f, 0.97f)
+                        val normY = cat.posY.toFloat().coerceIn(0f, 1f)
+                        val sprite = 68.dp + 28.dp * normY
+                        val minTop = floorTop - sprite * 0.55f
+                        val maxTop = fieldH - sprite - 22.dp
+                        val xDp = (fieldW - sprite) * normX
+                        val yDp = minTop + (maxTop - minTop) * normY
+
+                        Column(
+                            modifier = Modifier
+                                .offset(x = xDp, y = yDp)
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(16.dp))
+                                .then(
+                                    if (selectedForSoup) {
+                                        Modifier
+                                            .background(VoidMagenta.copy(alpha = 0.35f))
+                                            .border(2.5.dp, GoldCompleted, RoundedCornerShape(16.dp))
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .clickable { onCatTap(cat) }
+                                .padding(2.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Box {
+                                CatSprite(
+                                    speciesId = cat.speciesId,
+                                    size = sprite,
+                                    phaseOffsetMs = index * 317,
+                                )
+                                if (cat.pinned) {
+                                    Icon(
+                                        imageVector = Icons.Default.Favorite,
+                                        contentDescription = "Favorited",
+                                        tint = RarityCursed,
+                                        modifier = Modifier
+                                            .size(18.dp)
+                                            .align(Alignment.TopEnd)
+                                            .background(ParchmentCream, CircleShape)
+                                            .padding(2.dp),
+                                    )
+                                }
+                            }
+                            Surface(
+                                color = HudPillDark.copy(alpha = 0.78f),
+                                shape = RoundedCornerShape(50),
+                            ) {
+                                Text(
+                                    text = species.name,
+                                    style = MaterialTheme.typography.labelSmall.copy(color = ParchmentCream, fontSize = 10.sp),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                )
+                            }
+                        }
+                    }
+                }
             }
-        }
-        Surface(
-            color = HudPillDark.copy(alpha = 0.78f),
-            shape = RoundedCornerShape(50),
-        ) {
-            Text(
-                text = cat.name,
-                style = MaterialTheme.typography.labelSmall.copy(color = ParchmentCream, fontSize = 10.sp),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
-            )
         }
     }
 }
@@ -746,25 +585,27 @@ private fun WanderingCat(
 private fun EggIncubatorBar(
     eggs: List<EggEntity>,
     nowEpochMs: Long,
-    nestFull: Boolean,
+    nextLayAtMs: Long,
     onEggTap: (EggEntity) -> Unit,
     onRushEgg: (EggEntity) -> Unit,
     onLayEgg: () -> Unit,
 ) {
+    val firstFreeSlot = (0 until EGG_SLOTS).firstOrNull { slot -> eggs.none { it.slotIndex == slot } }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        for (slot in 0 until 4) {
+        for (slot in 0 until EGG_SLOTS) {
             val egg = eggs.firstOrNull { it.slotIndex == slot }
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .height(94.dp)
                     .clip(RoundedCornerShape(16.dp))
-                    .background(ParchmentWarm.copy(alpha = if (egg != null) 0.94f else 0.35f))
+                    .background(ParchmentWarm.copy(alpha = if (egg != null) 0.95f else 0.35f))
                     .border(2.2.dp, InkBlack, RoundedCornerShape(16.dp))
                     .clickable {
                         if (egg != null) onEggTap(egg) else onLayEgg()
@@ -773,11 +614,13 @@ private fun EggIncubatorBar(
                 contentAlignment = Alignment.Center,
             ) {
                 if (egg == null) {
+                    val waitSeconds = ((nextLayAtMs - nowEpochMs).coerceAtLeast(0L) / 1000L) + 1L
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Default.Add, contentDescription = "Lay Egg", tint = ParchmentCream)
+                        Icon(Icons.Default.Add, contentDescription = "Lay egg now", tint = ParchmentCream)
                         Text(
-                            text = "Lay Egg",
+                            text = if (slot == firstFreeSlot) "Egg in ${waitSeconds}s" else "Empty",
                             style = MaterialTheme.typography.labelSmall.copy(color = ParchmentCream),
+                            maxLines = 1,
                         )
                     }
                 } else {
@@ -785,7 +628,7 @@ private fun EggIncubatorBar(
                     val totalMs = (egg.durationSeconds * 1000L).coerceAtLeast(1000L)
                     val progress = (1f - (remainingMs.toFloat() / totalMs.toFloat())).coerceIn(0f, 1f)
                     val ready = remainingMs == 0L
-                    val rarity = MutationRarity.fromRaw(egg.rarity)
+                    val rarity = CatCatalog.getCat(egg.speciesId).rarity
 
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -805,9 +648,10 @@ private fun EggIncubatorBar(
                                 border = BorderStroke(1.5.dp, InkBlack),
                             ) {
                                 Text(
-                                    text = if (nestFull) "Nest full" else stringResource(R.string.hatch_ready),
+                                    text = stringResource(R.string.hatch_ready),
                                     style = MaterialTheme.typography.labelSmall.copy(color = InkBlack, fontWeight = FontWeight.Bold),
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 1.dp),
+                                    maxLines = 1,
                                 )
                             }
                         } else {
@@ -825,11 +669,17 @@ private fun EggIncubatorBar(
                                     shape = RoundedCornerShape(6.dp),
                                     border = BorderStroke(1.2.dp, InkBlack),
                                 ) {
-                                    Text(
-                                        text = "1B",
-                                        style = MaterialTheme.typography.labelSmall.copy(color = InkBlack, fontSize = 10.sp),
-                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
-                                    )
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(1.dp),
+                                    ) {
+                                        YarnIcon(iconSize = 12.dp)
+                                        Text(
+                                            text = "1",
+                                            style = MaterialTheme.typography.labelSmall.copy(color = InkBlack, fontSize = 10.sp),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -842,11 +692,9 @@ private fun EggIncubatorBar(
 
 @Composable
 private fun BottomActionDock(
-    claimableCheevos: Int,
     soupModeActive: Boolean,
     onOpenGrimoire: () -> Unit,
-    onOpenCheevos: () -> Unit,
-    onLayEgg: () -> Unit,
+    onOpenRoom: () -> Unit,
     onToggleSoup: () -> Unit,
 ) {
     Row(
@@ -860,14 +708,14 @@ private fun BottomActionDock(
             icon = Icons.Default.Book,
             containerColor = MintRibbonInactive,
             onClick = onOpenGrimoire,
-            modifier = Modifier.weight(1.1f).testTag("open_grimoire_button"),
+            modifier = Modifier.weight(1f).testTag("open_grimoire_button"),
         )
         DockButton(
-            label = "Lay Egg",
-            icon = Icons.Default.AutoAwesome,
+            label = "Room",
+            icon = Icons.Default.Palette,
             containerColor = GoldCompleted,
-            onClick = onLayEgg,
-            modifier = Modifier.weight(1f).testTag("lay_egg_button"),
+            onClick = onOpenRoom,
+            modifier = Modifier.weight(1f).testTag("open_room_button"),
         )
         DockButton(
             label = "Soup",
@@ -875,41 +723,15 @@ private fun BottomActionDock(
             containerColor = if (soupModeActive) VoidPurple else ParchmentCream,
             contentColor = if (soupModeActive) ParchmentCream else InkBlack,
             onClick = onToggleSoup,
-            modifier = Modifier.weight(0.95f).testTag("soup_mode_button"),
+            modifier = Modifier.weight(1f).testTag("soup_mode_button"),
         )
-        Box(modifier = Modifier.weight(0.95f)) {
-            DockButton(
-                label = "Badges",
-                icon = Icons.Default.EmojiEvents,
-                containerColor = ParchmentCream,
-                onClick = onOpenCheevos,
-                modifier = Modifier.fillMaxWidth().testTag("open_cheevos_button"),
-            )
-            if (claimableCheevos > 0) {
-                Box(
-                    modifier = Modifier
-                        .size(18.dp)
-                        .align(Alignment.TopEnd)
-                        .offset(x = (-2).dp, y = (-4).dp)
-                        .clip(CircleShape)
-                        .background(RarityCursed)
-                        .border(1.5.dp, InkBlack, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "$claimableCheevos",
-                        style = MaterialTheme.typography.labelSmall.copy(color = ParchmentCream, fontSize = 10.sp),
-                    )
-                }
-            }
-        }
     }
 }
 
 @Composable
 private fun DockButton(
     label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     containerColor: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -941,17 +763,14 @@ private fun DockButton(
 @Composable
 private fun CatInspectorDialog(
     cat: CatEntity,
-    profile: PlayerProfile,
     onTogglePin: () -> Unit,
     onSacrifice: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     BackHandler { onDismiss() }
-    val rarity = MutationRarity.fromRaw(cat.rarity)
-    val head = CatCatalog.getPart(cat.headId)
-    val body = CatCatalog.getPart(cat.bodyId)
-    val wing = CatCatalog.getPart(cat.wingId)
-    val earnedWhiskers = (rarity.whiskerReward * (1.0 + profile.charmWhiskersLevel * 0.15)).toLong()
+    val species = CatCatalog.getCat(cat.speciesId)
+    val set = CatCatalog.getSet(species.setId)
+    val earnedWhiskers = species.rarity.whiskerReward
 
     Box(
         modifier = Modifier
@@ -979,9 +798,12 @@ private fun CatInspectorDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column {
-                        Text(cat.name, style = MaterialTheme.typography.titleLarge.copy(color = InkBlack, fontWeight = FontWeight.Bold))
-                        Text("Gen #${cat.generation} • ${rarity.label}", style = MaterialTheme.typography.labelLarge.copy(color = rarity.color))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(species.name, style = MaterialTheme.typography.titleLarge.copy(color = InkBlack, fontWeight = FontWeight.Bold))
+                        Text(
+                            "${set.name} • ${species.rarity.label}",
+                            style = MaterialTheme.typography.labelLarge.copy(color = species.rarity.color),
+                        )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         IconButton(onClick = onTogglePin) {
@@ -996,27 +818,19 @@ private fun CatInspectorDialog(
                 }
 
                 CatSprite(
-                    headId = cat.headId,
-                    bodyId = cat.bodyId,
-                    wingId = cat.wingId,
-                    rarity = rarity,
-                    size = 120.dp,
+                    speciesId = cat.speciesId,
+                    size = 150.dp,
                 )
 
-                listOf(head, body, wing).forEach { part ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(ParchmentWarm)
-                            .border(1.8.dp, InkBlack, RoundedCornerShape(10.dp))
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text("${part.slot.label}: ${part.name}", style = MaterialTheme.typography.bodyMedium.copy(color = InkBlack, fontWeight = FontWeight.Bold))
-                        Text(part.rarity.label, style = MaterialTheme.typography.labelSmall.copy(color = part.rarity.color, fontWeight = FontWeight.Bold))
-                    }
-                }
+                Text(
+                    text = species.flavor,
+                    style = MaterialTheme.typography.bodyMedium.copy(color = InkCharcoal),
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    text = "Hatched #${cat.generation}",
+                    style = MaterialTheme.typography.labelSmall.copy(color = InkCharcoal),
+                )
 
                 Button(
                     onClick = onSacrifice,
@@ -1052,7 +866,8 @@ private fun HatchCelebrationDialog(
 ) {
     BackHandler { onDismiss() }
     val cat = outcome.cat
-    val rarity = MutationRarity.fromRaw(cat.rarity)
+    val species = CatCatalog.getCat(cat.speciesId)
+    val set = CatCatalog.getSet(species.setId)
 
     Box(
         modifier = Modifier
@@ -1076,31 +891,37 @@ private fun HatchCelebrationDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    text = "IT HATCHED!",
+                    text = if (outcome.isNewSpecies) "NEW CAT FOUND!" else "IT HATCHED!",
                     style = MaterialTheme.typography.headlineMedium.copy(color = InkBlack, fontWeight = FontWeight.Bold),
                 )
                 Text(
-                    text = "${cat.name} (${rarity.label})",
+                    text = "${species.name} (${species.rarity.label})",
                     style = MaterialTheme.typography.titleMedium.copy(color = InkCharcoal),
                 )
 
                 CatSprite(
-                    headId = cat.headId,
-                    bodyId = cat.bodyId,
-                    wingId = cat.wingId,
-                    rarity = rarity,
-                    size = 132.dp,
+                    speciesId = cat.speciesId,
+                    size = 170.dp,
                 )
 
-                if (outcome.newlyDiscoveredParts.isNotEmpty()) {
+                Text(
+                    text = "${set.name} set",
+                    style = MaterialTheme.typography.labelLarge.copy(color = InkCharcoal, fontWeight = FontWeight.Bold),
+                )
+                Text(
+                    text = species.flavor,
+                    style = MaterialTheme.typography.bodyMedium.copy(color = InkCharcoal),
+                    textAlign = TextAlign.Center,
+                )
+
+                if (outcome.isNewSpecies) {
                     Surface(
                         color = MintRibbonActive,
                         shape = RoundedCornerShape(10.dp),
                         border = BorderStroke(2.dp, InkBlack),
                     ) {
-                        val names = outcome.newlyDiscoveredParts.joinToString(", ") { CatCatalog.getPart(it).name }
                         Text(
-                            text = "NEW GRIMOIRE PARTS: $names",
+                            text = "Added to your Cat Grimoire!",
                             style = MaterialTheme.typography.labelLarge.copy(color = InkBlack),
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                             textAlign = TextAlign.Center,
@@ -1114,12 +935,19 @@ private fun HatchCelebrationDialog(
                         shape = RoundedCornerShape(10.dp),
                         border = BorderStroke(2.dp, InkBlack),
                     ) {
-                        Text(
-                            text = "PROPHECY SET COMPLETE! +${outcome.bonusCatnipBills} Catnip Bills!",
-                            style = MaterialTheme.typography.labelLarge.copy(color = InkBlack, fontWeight = FontWeight.Bold),
+                        val names = outcome.newlyCompletedSetIds.joinToString(", ") { CatCatalog.getSet(it).name }
+                        Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            textAlign = TextAlign.Center,
-                        )
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = "SET COMPLETE: $names! +${outcome.bonusYarn}",
+                                style = MaterialTheme.typography.labelLarge.copy(color = InkBlack, fontWeight = FontWeight.Bold),
+                                textAlign = TextAlign.Center,
+                            )
+                            YarnIcon()
+                        }
                     }
                 }
 
@@ -1130,7 +958,7 @@ private fun HatchCelebrationDialog(
                     colors = ButtonDefaults.buttonColors(containerColor = MintRibbonInactive, contentColor = InkBlack),
                     border = BorderStroke(2.dp, InkBlack),
                 ) {
-                    Text("Welcome to the Nest!", fontWeight = FontWeight.Bold)
+                    Text("Welcome to the room!", fontWeight = FontWeight.Bold)
                 }
             }
         }
