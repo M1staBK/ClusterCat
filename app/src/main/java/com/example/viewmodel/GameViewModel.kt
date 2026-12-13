@@ -9,9 +9,9 @@ import com.example.data.HatchOutcome
 import com.example.game.CatCatalog
 import com.example.game.CatEntity
 import com.example.game.CatGenetics
-import com.example.game.DecorSlot
 import com.example.game.EggEntity
 import com.example.game.PlayerProfile
+import com.example.game.Progression
 import com.example.game.UiState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -35,7 +35,6 @@ class GameViewModel(
     private companion object {
         const val TAG = "ClustercatVM"
         const val STOP_TIMEOUT_MS = 5000L
-        const val MAX_EGG_SLOTS = 4
         /** A new egg is laid by itself this often while there is a free slot. */
         const val AUTO_LAY_INTERVAL_MS = 12_000L
     }
@@ -98,12 +97,36 @@ class GameViewModel(
     private val _soupSelectedIds = MutableStateFlow<List<String>>(emptyList())
     val soupSelectedIds: StateFlow<List<String>> = _soupSelectedIds.asStateFlow()
 
+    private var lastLevel = 0
+
     init {
         viewModelScope.launch {
             repository.ensureStarterNest(currentUserId, displayName)
                 .onFailure { err ->
                     _statusBanner.value = err.message ?: "Could not initialize starter nest"
                 }
+            // seasonal rooms are yours for good once you open the game during their season
+            repository.unlockSeasonRooms().onSuccess { names ->
+                if (names.isNotEmpty()) {
+                    audioEngine.playRewardChime()
+                    _statusBanner.value = "Seasonal room unlocked: ${names.joinToString(", ")}! Find it in Rooms."
+                }
+            }
+        }
+
+        // announce level ups (each level can open a new egg bed)
+        viewModelScope.launch {
+            repository.observeProfile(currentUserId).collect { p ->
+                if (p == null || p.id.isEmpty()) return@collect
+                val lvl = Progression.level(p)
+                if (lastLevel in 1 until lvl) {
+                    val before = Progression.bedsUnlocked(lastLevel)
+                    val after = Progression.bedsUnlocked(lvl)
+                    audioEngine.playRewardChime()
+                    _statusBanner.value = if (after > before) "Level $lvl! A new egg bed is open!" else "Level $lvl!"
+                }
+                lastLevel = lvl
+            }
         }
 
         // 500ms clock tick for egg countdowns. Eggs are laid by themselves, but they are
@@ -118,6 +141,11 @@ class GameViewModel(
         }
     }
 
+    /** Egg slots (beds) that are open at the player's account level. */
+    private fun openBeds(profile: PlayerProfile): Int = Progression.bedsUnlocked(Progression.level(profile))
+
+    private fun activeCats(cats: List<CatEntity>) = cats.filter { !it.stored }
+
     private suspend fun autoLayTick(now: Long) {
         val profile = (profileState.value as? UiState.Success)?.data ?: return
         val cats = (catsState.value as? UiState.Success)?.data ?: return
@@ -125,7 +153,7 @@ class GameViewModel(
         if (profile.id.isEmpty()) return
 
         val usedSlots = eggs.map { it.slotIndex }.toSet()
-        val freeSlot = (0 until MAX_EGG_SLOTS).firstOrNull { it !in usedSlots }
+        val freeSlot = (0 until openBeds(profile)).firstOrNull { it !in usedSlots }
         if (freeSlot == null || cats.isEmpty()) {
             // nest is full: hold the timer so a freed slot gets a full countdown again
             _nextLayAtMs.value = now + AUTO_LAY_INTERVAL_MS
@@ -146,13 +174,14 @@ class GameViewModel(
 
     /** Optional shortcut: tap an empty egg slot to lay an egg right now instead of waiting. */
     fun layEggNow() {
+        val profile = (profileState.value as? UiState.Success)?.data ?: return
         val cats = (catsState.value as? UiState.Success)?.data ?: return
         val eggs = (eggsState.value as? UiState.Success)?.data ?: return
 
         val usedSlots = eggs.map { it.slotIndex }.toSet()
-        val freeSlot = (0 until MAX_EGG_SLOTS).firstOrNull { it !in usedSlots }
+        val freeSlot = (0 until openBeds(profile)).firstOrNull { it !in usedSlots }
         if (freeSlot == null) {
-            _statusBanner.value = "All egg slots are full! Open an egg first."
+            _statusBanner.value = "Your beds are full! Open an egg first."
             return
         }
         if (cats.isEmpty()) {
@@ -176,8 +205,9 @@ class GameViewModel(
             return
         }
 
-        if (cats.count { !it.inStorage } + 3 > profile.nestCapacity) {
-            _statusBanner.value = "Make room for the three new cats! Use the Carry Box or The Void."
+        val inRoom = activeCats(cats).size
+        if (inRoom >= profile.nestCapacity) {
+            _statusBanner.value = "Room full ($inRoom/${profile.nestCapacity})! Put a cat in the carrier or yeet one into The Void."
             return
         }
 
@@ -213,14 +243,6 @@ class GameViewModel(
         }
     }
 
-    fun setCatStored(cat: CatEntity, stored: Boolean) {
-        viewModelScope.launch {
-            repository.setCatStored(cat, stored)
-                .onSuccess { _statusBanner.value = if (stored) "${CatCatalog.getCat(cat.speciesId).name} moved into the Carry Box." else "${CatCatalog.getCat(cat.speciesId).name} returned to the room." }
-                .onFailure { _statusBanner.value = it.message ?: "Could not move cat" }
-        }
-    }
-
     fun sacrificeCatToVoid(cat: CatEntity) {
         val profile = (profileState.value as? UiState.Success)?.data ?: return
         val catName = CatCatalog.getCat(cat.speciesId).name
@@ -232,7 +254,7 @@ class GameViewModel(
             repository.sacrificeCat(currentUserId, cat, profile)
                 .onSuccess { whiskers ->
                     audioEngine.playVoidWhoosh()
-                    _statusBanner.value = "$catName entered The Void (+$whiskers Whiskers)"
+                    _statusBanner.value = "$catName entered The Void (+$whiskers fish)"
                 }
                 .onFailure { _statusBanner.value = it.message ?: "Failed to sacrifice cat" }
         }
@@ -270,9 +292,9 @@ class GameViewModel(
             return
         }
         val usedSlots = eggs.map { it.slotIndex }.toSet()
-        val freeSlot = (0 until MAX_EGG_SLOTS).firstOrNull { it !in usedSlots }
+        val freeSlot = (0 until openBeds(profile)).firstOrNull { it !in usedSlots }
         if (freeSlot == null) {
-            _statusBanner.value = "No free egg slot for the Soup Egg!"
+            _statusBanner.value = "No free bed for the Soup Egg!"
             return
         }
 
@@ -297,7 +319,7 @@ class GameViewModel(
             return
         }
         val usedSlots = eggs.map { it.slotIndex }.toSet()
-        val freeSlot = (0 until MAX_EGG_SLOTS).firstOrNull { it !in usedSlots }
+        val freeSlot = (0 until openBeds(profile)).firstOrNull { it !in usedSlots }
 
         viewModelScope.launch {
             repository.claimDailyReward(currentUserId, profile, todayDay, freeSlot)
@@ -311,14 +333,14 @@ class GameViewModel(
 
     // ---------------------------------------------------------------- room
 
-    /** Tap an item in the Room editor: buys it first if it is still locked, then places it. */
-    fun selectRoomItem(itemId: String) {
+    /** Tap a room variant: buys it first if it costs fish, then puts it on screen. */
+    fun selectRoom(roomId: String) {
         viewModelScope.launch {
-            repository.selectRoomItem(itemId)
+            repository.selectRoom(roomId)
                 .onSuccess { spent ->
                     if (spent > 0L) {
                         audioEngine.playRewardChime()
-                        _statusBanner.value = "Bought for $spent Whiskers!"
+                        _statusBanner.value = "Bought for $spent fish!"
                     } else {
                         audioEngine.playMeowChirp()
                     }
@@ -327,10 +349,57 @@ class GameViewModel(
         }
     }
 
-    fun clearDecorSlot(slot: DecorSlot) {
+    // ------------------------------------------------------------ carrier / drag
+
+    /** Remembers where a dragged cat was dropped (0..1 across / back-to-front on the floor). */
+    fun moveCat(cat: CatEntity, x: Float, y: Float) {
+        viewModelScope.launch { repository.moveCat(cat.id, x.toDouble(), y.toDouble()) }
+    }
+
+    fun storeCat(cat: CatEntity) {
+        val cats = (catsState.value as? UiState.Success)?.data ?: return
+        if (cats.count { it.stored } >= Progression.CARRIER_CAPACITY) {
+            _statusBanner.value = "The carrier is full (${Progression.CARRIER_CAPACITY})!"
+            return
+        }
         viewModelScope.launch {
-            repository.clearDecorSlot(slot)
-                .onFailure { _statusBanner.value = it.message ?: "Could not change the room" }
+            repository.setCatStored(cat.id, true)
+                .onSuccess {
+                    audioEngine.playMeowChirp()
+                    _statusBanner.value = "Tucked into the carrier."
+                }
+                .onFailure { _statusBanner.value = it.message ?: "Could not store the cat" }
+        }
+    }
+
+    fun releaseCat(cat: CatEntity) {
+        val profile = (profileState.value as? UiState.Success)?.data ?: return
+        val cats = (catsState.value as? UiState.Success)?.data ?: return
+        val inRoom = activeCats(cats).size
+        if (inRoom >= profile.nestCapacity) {
+            _statusBanner.value = "Room full ($inRoom/${profile.nestCapacity})!"
+            return
+        }
+        viewModelScope.launch {
+            repository.setCatStored(cat.id, false)
+                .onSuccess { audioEngine.playMeowChirp() }
+                .onFailure { _statusBanner.value = it.message ?: "Could not let the cat out" }
+        }
+    }
+
+    fun showMessage(message: String) {
+        _statusBanner.value = message
+    }
+
+    /** Claims any seasonal room that is in season right now (e.g. after midnight on a new season). */
+    fun refreshSeasonRooms() {
+        viewModelScope.launch {
+            repository.unlockSeasonRooms().onSuccess { names ->
+                if (names.isNotEmpty()) {
+                    audioEngine.playRewardChime()
+                    _statusBanner.value = "Seasonal room unlocked: ${names.joinToString(", ")}!"
+                }
+            }
         }
     }
 

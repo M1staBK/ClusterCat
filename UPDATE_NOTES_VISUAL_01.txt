@@ -1,0 +1,19 @@
+ClusterCat Visual & Gameplay Update 01
+
+Included:
+- Cats now wander around the room with staggered movement timing. Existing CatSprite breathing, blinking and tail motion remain active; sleep/play/cradle visual cues are layered on top.
+- Added woven cradle beds and floor toys (yarn ball, fish kicker, feather wand and scratch pad) to the room artwork.
+- Added the Carry Box: tap a cat, choose "Put in Carry Box", then open Box from the bottom dock to return stored cats to the room. Storage state is saved locally. Pinned cats cannot be stored and at least one cat must remain in the room.
+- Egg hatches now spawn a randomized trio of cats from the hatched species' collection/set. The room must have three free spaces; stored cats do not count against room capacity.
+- Added three purchasable room theme packs in Room > Themes: Cozy Cat Café, Neon Meow Arcade and Fixer-Upper Den. Buying a pack unlocks its included pieces.
+- Procedural Liquid DnB now rotates between three original drum grooves instead of repeating one fixed beat.
+
+Important notes:
+- Existing hand-drawn CatSprite artwork is retained and animated; this update does not replace it with a new external sprite sheet.
+- Toy play is currently an ambient movement/visual cycle, not full collision-based toy pathfinding or physics.
+- No Koven recordings are bundled. Their music should only be added if you obtain a suitable explicit licence. The included soundtrack remains original procedural audio.
+- Existing local save data is retained. Older cat records default to not being in storage.
+
+Apply from the root of your ClusterCat Git repository:
+  unzip -o ClusterCat-visual-update-01.zip -d .
+  bash apply_clustercat_update.sh

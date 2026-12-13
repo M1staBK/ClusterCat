@@ -5,10 +5,9 @@ import android.util.Log
 import com.example.game.CatCatalog
 import com.example.game.CatEntity
 import com.example.game.CatGenetics
-import com.example.game.DecorSlot
 import com.example.game.EggEntity
 import com.example.game.PlayerProfile
-import com.example.game.RoomCatalog
+import com.example.game.RoomVariants
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,7 +21,6 @@ data class HatchOutcome(
     val isNewSpecies: Boolean,
     val newlyCompletedSetIds: List<String>,
     val bonusYarn: Long,
-    val spawnedCats: List<CatEntity> = listOf(cat),
 )
 
 /**
@@ -205,46 +203,34 @@ class GameRepository(context: Context) {
         require(eggsFlow.value.any { it.id == egg.id }) { "Egg no longer exists" }
 
         val species = CatCatalog.getCat(egg.speciesId)
-        val set = CatCatalog.getSet(species.setId)
-        // A hatch releases a little trio from the same collection. Species are shuffled
-        // independently so repeated eggs still produce different combinations.
-        val trioDefs = (set.catIds.mapNotNull { CatCatalog.findCat(it) }.shuffled().take(3))
-            .ifEmpty { listOf(species) }
-        val existingCats = catsFlow.value
-        val roomLeft = (p.nestCapacity - existingCats.count { !it.inStorage }).coerceAtLeast(0)
-        require(roomLeft >= trioDefs.size) { "The room needs ${trioDefs.size} free spaces for this set hatch. Store a cat first." }
-        val spawned = trioDefs.mapIndexed { index, def ->
-            CatEntity(
-                id = newEggId("cat"),
-                userId = userId,
-                speciesId = def.id,
-                generation = (maxGeneration + 1).coerceIn(1, 99999),
-                pinned = false,
-                posX = (0.12 + Random.nextDouble() * 0.76),
-                posY = (0.10 + Random.nextDouble() * 0.80),
-            )
-        }
-        val cat = spawned.first()
-        val oldSet = p.discoveredCatIds.toSet()
-        val isNew = spawned.any { it.speciesId !in oldSet }
-        val discoveredNow = (p.discoveredCatIds + spawned.map { it.speciesId }).distinct()
-        val updatedSet = discoveredNow.toSet()
+        val cat = CatEntity(
+            id = newEggId("cat"),
+            userId = userId,
+            speciesId = species.id,
+            generation = (maxGeneration + 1).coerceIn(1, 99999),
+            pinned = false,
+            posX = 0.12 + Random.nextDouble() * 0.76,
+            posY = 0.10 + Random.nextDouble() * 0.80,
+        )
 
-        val newlyCompletedSets = CatCatalog.sets.filter { setDef ->
-            !CatCatalog.isSetComplete(setDef, oldSet) && CatCatalog.isSetComplete(setDef, updatedSet)
+        val oldSet = p.discoveredCatIds.toSet()
+        val isNew = species.id !in oldSet
+        val updated = if (isNew) (p.discoveredCatIds + species.id).distinct() else p.discoveredCatIds
+        val updatedSet = updated.toSet()
+
+        val newlyCompletedSets = CatCatalog.sets.filter { set ->
+            !CatCatalog.isSetComplete(set, oldSet) && CatCatalog.isSetComplete(set, updatedSet)
         }
         val setBonusYarn = newlyCompletedSets.sumOf { it.rewardYarn }
-        val hatchWhiskers = spawned.sumOf { spawnedCat ->
-            10L + (if (spawnedCat.speciesId !in oldSet) 15L else 0L)
-        }
+        val hatchWhiskers = 10L + (if (isNew) 15L else 0L)
 
         eggsFlow.value = eggsFlow.value.filterNot { it.id == egg.id }
-        catsFlow.value = catsFlow.value + spawned
+        catsFlow.value = catsFlow.value + cat
         profileFlow.value = p.copy(
             whiskers = (p.whiskers + hatchWhiskers).coerceAtMost(100_000_000L),
             yarn = (p.yarn + setBonusYarn).coerceAtMost(1_000_000L),
-            totalHatched = (p.totalHatched + spawned.size).coerceAtMost(10_000_000),
-            discoveredCatIds = discoveredNow,
+            totalHatched = (p.totalHatched + 1).coerceAtMost(10_000_000),
+            discoveredCatIds = updated,
         )
 
         HatchOutcome(
@@ -252,17 +238,7 @@ class GameRepository(context: Context) {
             isNewSpecies = isNew,
             newlyCompletedSetIds = newlyCompletedSets.map { it.id },
             bonusYarn = setBonusYarn,
-            spawnedCats = spawned,
         )
-    }
-
-    suspend fun setCatStored(cat: CatEntity, stored: Boolean): Result<Unit> = mutate {
-        require(catsFlow.value.any { it.id == cat.id }) { "Cat no longer exists" }
-        if (stored) {
-            require(cat.pinned.not()) { "Unfavorite this cat before putting it in storage." }
-            require(catsFlow.value.count { !it.inStorage } > 1) { "Keep at least one cat in your room." }
-        }
-        catsFlow.value = catsFlow.value.map { if (it.id == cat.id) it.copy(inStorage = stored) else it }
     }
 
     suspend fun sacrificeCat(userId: String, cat: CatEntity, profile: PlayerProfile): Result<Long> = mutate {
@@ -376,52 +352,49 @@ class GameRepository(context: Context) {
     // ------------------------------------------------------------------- room
 
     /**
-     * Puts a wall, floor or decor item in the lobby. Locked items are bought with Whiskers
-     * first. Returns the Whiskers spent (0 when it was already unlocked).
+     * Puts a room variant on screen. Locked rooms are bought with fish first; seasonal rooms
+     * cannot be bought, they unlock when you play during their season. Returns the fish spent.
      */
-    suspend fun selectRoomItem(itemId: String): Result<Long> = mutate {
+    suspend fun selectRoom(roomId: String): Result<Long> = mutate {
         val p = currentProfile()
-        val cost = RoomCatalog.costOf(itemId) ?: error("Unknown room item")
-        val unlocked = RoomCatalog.isUnlocked(itemId, p)
+        val v = RoomVariants.all.firstOrNull { it.id == roomId } ?: error("Unknown room")
         var spent = 0L
         var next = p
-        if (!unlocked) {
-            require(p.whiskers >= cost) { "Need $cost Whiskers for that" }
-            spent = cost
-            next = next.copy(
-                whiskers = p.whiskers - cost,
-                unlockedRoomIds = (p.unlockedRoomIds + itemId).distinct(),
-            )
+        if (!RoomVariants.isUnlocked(v, p)) {
+            val season = v.season
+            if (season != null) error("Unlocks when you play during ${season.label}")
+            require(p.whiskers >= v.cost) { "Need ${v.cost} fish for that room" }
+            spent = v.cost
+            next = next.copy(whiskers = p.whiskers - v.cost, unlockedRooms = (p.unlockedRooms + v.id).distinct())
         }
-        val wall = RoomCatalog.walls.firstOrNull { it.id == itemId }
-        val floor = RoomCatalog.floors.firstOrNull { it.id == itemId }
-        val decor = RoomCatalog.decorDef(itemId)
-        val preset = RoomCatalog.presetDef(itemId)
-        next = when {
-            preset != null -> next.copy(
-                wallId = preset.wallId,
-                floorId = preset.floorId,
-                decorIds = preset.decorIds,
-                unlockedRoomIds = (next.unlockedRoomIds + preset.id + preset.wallId + preset.floorId + preset.decorIds).distinct(),
-            )
-            wall != null -> next.copy(wallId = wall.id)
-            floor != null -> next.copy(floorId = floor.id)
-            decor != null -> {
-                // one item per slot: swap out whatever sits in the same slot
-                val kept = next.decorIds.filter { RoomCatalog.decorDef(it)?.slot != decor.slot }
-                next.copy(decorIds = kept + decor.id)
-            }
-            else -> next
-        }
-        profileFlow.value = next
+        profileFlow.value = next.copy(roomId = v.id)
         spent
     }
 
-    suspend fun clearDecorSlot(slot: DecorSlot): Result<Unit> = mutate {
+    /** Gives you every seasonal room whose season is on today. Returns the names of new ones. */
+    suspend fun unlockSeasonRooms(): Result<List<String>> = mutate {
         val p = currentProfile()
-        profileFlow.value = p.copy(
-            decorIds = p.decorIds.filter { RoomCatalog.decorDef(it)?.slot != slot },
-        )
+        val fresh = RoomVariants.inSeasonNow().filter { it.id !in p.unlockedRooms }
+        if (fresh.isNotEmpty()) {
+            profileFlow.value = p.copy(unlockedRooms = (p.unlockedRooms + fresh.map { it.id }).distinct())
+        }
+        fresh.map { it.name }
+    }
+
+    // ------------------------------------------------------------------- cats
+
+    /** Remembers where a cat was dropped on the floor. */
+    suspend fun moveCat(catId: String, x: Double, y: Double): Result<Unit> = mutate {
+        catsFlow.value = catsFlow.value.map {
+            if (it.id == catId) it.copy(posX = x.coerceIn(0.0, 1.0), posY = y.coerceIn(0.0, 1.0)) else it
+        }
+    }
+
+    /** Puts a cat into the carrier (stored = true) or lets it out into the room. */
+    suspend fun setCatStored(catId: String, stored: Boolean): Result<Unit> = mutate {
+        catsFlow.value = catsFlow.value.map {
+            if (it.id == catId) it.copy(stored = stored, posX = 0.3 + Random.nextDouble() * 0.4, posY = 0.3 + Random.nextDouble() * 0.5) else it
+        }
     }
 }
 
@@ -454,10 +427,8 @@ private fun PlayerProfile.toJson() = JSONObject().apply {
     put("dailyStreak", dailyStreak)
     put("lastDailyClaimDay", lastDailyClaimDay)
     put("discoveredCatIds", JSONArray(discoveredCatIds))
-    put("wallId", wallId)
-    put("floorId", floorId)
-    put("decorIds", JSONArray(decorIds))
-    put("unlockedRoomIds", JSONArray(unlockedRoomIds))
+    put("roomId", roomId)
+    put("unlockedRooms", JSONArray(unlockedRooms))
 }
 
 private fun JSONObject.toProfile(): PlayerProfile {
@@ -477,10 +448,8 @@ private fun JSONObject.toProfile(): PlayerProfile {
         lastDailyClaimDay = optLong("lastDailyClaimDay", d.lastDailyClaimDay),
         discoveredCatIds = optJSONArray("discoveredCatIds").toStringList()
             .filter { CatCatalog.findCat(it) != null },
-        wallId = optString("wallId", d.wallId),
-        floorId = optString("floorId", d.floorId),
-        decorIds = if (has("decorIds")) optJSONArray("decorIds").toStringList() else d.decorIds,
-        unlockedRoomIds = optJSONArray("unlockedRoomIds").toStringList(),
+        roomId = optString("roomId", d.roomId).let { id -> if (RoomVariants.all.any { it.id == id }) id else d.roomId },
+        unlockedRooms = optJSONArray("unlockedRooms").toStringList(),
     )
 }
 
@@ -492,7 +461,7 @@ private fun CatEntity.toJson() = JSONObject().apply {
     put("pinned", pinned)
     put("posX", posX)
     put("posY", posY)
-    put("inStorage", inStorage)
+    put("stored", stored)
 }
 
 /** Returns null for cats saved by the old part-based version (they have no species). */
@@ -508,7 +477,7 @@ private fun JSONObject.toCat(): CatEntity? {
         pinned = optBoolean("pinned", d.pinned),
         posX = optDouble("posX", d.posX),
         posY = optDouble("posY", d.posY),
-        inStorage = optBoolean("inStorage", d.inStorage),
+        stored = optBoolean("stored", d.stored),
     )
 }
 

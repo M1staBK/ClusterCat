@@ -67,8 +67,9 @@ internal class Pen(
     val oy: Float,
     val s: Float,
     val sil: Color? = null,
+    inkBase: Float = 1.9f,
 ) {
-    val ink: Float = (1.9f * s).coerceAtLeast(1.5f)
+    val ink: Float = (inkBase * s).coerceAtLeast(1.5f)
     val inkColor: Color = sil ?: InkBlack
 
     fun px(x: Float) = ox + x * s

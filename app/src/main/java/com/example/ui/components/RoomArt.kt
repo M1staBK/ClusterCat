@@ -465,64 +465,6 @@ private fun DrawScope.drawRug(kind: String, w: Float, horizon: Float, h: Float) 
     }
 }
 
-/** Small floor toys make the den feel lived-in; their locations are stable so cats can
- * naturally wander past them and enter their play animation cycle. */
-private fun DrawScope.drawFloorToys(w: Float, horizon: Float, h: Float) {
-    val floorH = h - horizon
-    val ink = InkBlack
-    // Three soft woven cradle beds for lounging and playful rocking.
-    val bedY = horizon + floorH * 0.54f
-    listOf(0.30f, 0.70f, 0.50f).forEachIndexed { index, xFrac ->
-        val bedW = if (index == 2) w * 0.31f else w * 0.25f
-        val bedH = floorH * 0.105f
-        val bedX = w * xFrac - bedW / 2f
-        val y = bedY + (if (index == 2) floorH * 0.22f else 0f)
-        drawOval(Color(0xFFB68A62), Offset(bedX, y), Size(bedW, bedH))
-        drawOval(Color(0xFFF2E4C9), Offset(bedX + bedW * 0.06f, y - bedH * 0.12f), Size(bedW * 0.88f, bedH * 0.76f))
-        drawOval(ink, Offset(bedX, y), Size(bedW, bedH), style = Stroke(3f))
-        drawOval(Color(0xFFD4B895), Offset(bedX + bedW * 0.15f, y + bedH * 0.10f), Size(bedW * 0.70f, bedH * 0.52f), style = Stroke(2f))
-    }
-    // Yarn ball
-    val bx = w * 0.16f
-    val by = horizon + floorH * 0.62f
-    drawCircle(Color(0xFF4F9BCB), floorH * 0.027f, Offset(bx, by))
-    drawCircle(ink, floorH * 0.027f, Offset(bx, by), style = Stroke(2.5f))
-    drawLine(Color(0xFFB8E2F2), Offset(bx - 12f, by - 10f), Offset(bx + 13f, by + 10f), 2.5f)
-    drawLine(Color(0xFFB8E2F2), Offset(bx - 13f, by + 8f), Offset(bx + 10f, by - 12f), 2.5f)
-    // Fish-shaped kicker toy
-    val fx = w * 0.82f
-    val fy = horizon + floorH * 0.47f
-    val fish = Path().apply {
-        moveTo(fx - 22f, fy)
-        quadraticTo(fx, fy - 17f, fx + 21f, fy)
-        quadraticTo(fx, fy + 17f, fx - 22f, fy)
-        close()
-    }
-    drawPath(fish, Color(0xFFE6A35B))
-    val tail = Path().apply { moveTo(fx + 18f, fy); lineTo(fx + 32f, fy - 10f); lineTo(fx + 32f, fy + 10f); close() }
-    drawPath(tail, Color(0xFFD27C48))
-    drawPath(fish, ink, style = Stroke(2.5f))
-    drawCircle(ink, 2.4f, Offset(fx - 12f, fy - 2f))
-    // Feather wand
-    val wx = w * 0.70f
-    val wy = horizon + floorH * 0.78f
-    drawLine(Color(0xFF76563B), Offset(wx - 35f, wy + 20f), Offset(wx + 38f, wy - 18f), 4f, StrokeCap.Round)
-    val feather = Path().apply {
-        moveTo(wx + 28f, wy - 15f)
-        quadraticTo(wx + 55f, wy - 45f, wx + 60f, wy - 8f)
-        quadraticTo(wx + 47f, wy + 2f, wx + 28f, wy - 15f)
-        close()
-    }
-    drawPath(feather, Color(0xFF63B9A5))
-    drawPath(feather, ink, style = Stroke(2f))
-    // Scratching pad
-    val sx = w * 0.20f
-    val sy = horizon + floorH * 0.83f
-    drawRoundRect(Color(0xFFB78B5C), Offset(sx - 31f, sy - 12f), Size(62f, 24f), CornerRadius(5f))
-    drawRoundRect(ink, Offset(sx - 31f, sy - 12f), Size(62f, 24f), CornerRadius(5f), style = Stroke(2.5f))
-    for (i in -2..2) drawLine(Color(0xFF76563B), Offset(sx + i * 10f, sy - 8f), Offset(sx + i * 10f, sy + 8f), 2f)
-}
-
 /**
  * The lobby room: wallpaper, floor, window and furniture. Cats are drawn on top of this.
  */
@@ -553,6 +495,7 @@ fun RoomBackdrop(
         }
 
         drawFloor(floor, w, horizon, h)
+        drawRoomFinish(w, horizon, h)
 
         // baseboard
         val board = Color(wall.colorB).shade(0.28f)
@@ -561,7 +504,6 @@ fun RoomBackdrop(
         drawLine(InkBlack, Offset(0f, horizon - 12f), Offset(w, horizon - 12f), 2f)
 
         for (d in decor) if (d.slot == DecorSlot.RUG) drawRug(d.id, w, horizon, h)
-        drawFloorToys(w, horizon, h)
         for (d in decor) {
             when (d.slot) {
                 DecorSlot.LEFT -> drawLeftDecor(d.id, w, baseY, h, horizon)

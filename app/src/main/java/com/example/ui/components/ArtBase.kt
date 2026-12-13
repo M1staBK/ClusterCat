@@ -44,7 +44,7 @@ private fun Pen.earInner(dir: Float): Path = path {
 
 // ------------------------------------------------------------------- head
 
-internal fun Pen.drawEars(coat: CoatLook) {
+internal fun Pen.drawEars(coat: CoatLook, time: Float = 0f) {
     for (dir in floatArrayOf(-1f, 1f)) {
         var c = coat.base
         if (coat.pattern == CoatPattern.POINTS) c = coat.dark
@@ -112,52 +112,70 @@ internal fun Pen.drawMuzzle(coat: CoatLook) {
     oval(0f, -18.5f, 12.5f, 8.5f, c, ol = false)
 }
 
-/** Cute big glossy eyes, nose, mouth, whiskers, blush. [blink] 0..1 closes the eyes. */
-internal fun Pen.drawFace(coat: CoatLook, headKind: String, blink: Float, showMouth: Boolean = true) {
+/** Simple sketchy face like the vertical reference: small dark eyes, tiny nose, "w" mouth. */
+internal fun Pen.drawFace(
+    coat: CoatLook,
+    headKind: String,
+    blink: Float,
+    showMouth: Boolean = true,
+    tongue: Boolean = false,
+    open: Boolean = false,
+) {
     drawMuzzle(coat)
-    // blush
-    for (dir in floatArrayOf(-1f, 1f)) oval(dir * 24f, -21f, 4.6f, 3f, Blush.copy(alpha = 0.38f), ol = false)
+    for (dir in floatArrayOf(-1f, 1f)) oval(dir * 25f, -21f, 4.4f, 2.8f, Blush.copy(alpha = 0.30f), ol = false)
 
     val closed = blink > 0.5f
     for (dir in floatArrayOf(-1f, 1f)) {
         val ex = dir * 12.5f
         val ey = -31f
         if (closed) {
-            strokePath(path { m(ex - 5.5f, ey + 1f); q(ex, ey - 4f, ex + 5.5f, ey + 1f) }, inkColor, 1.6f)
+            strokePath(path { m(ex - 5f, ey + 0.5f); q(ex, ey + 4.2f, ex + 5f, ey + 0.5f) }, inkColor, 1.7f)
+        } else if (open) {
+            // surprised: round white eyes with a small pupil
+            oval(ex, ey, 5.4f, 6.2f, Color.White, ol = true, w = 0.9f)
+            circle(ex, ey + 0.6f, 2.4f, Color(0xFF1B1418), ol = false)
+            circle(ex - 0.8f, ey - 0.6f, 0.9f, Color.White, ol = false)
         } else {
-            oval(ex, ey, 6.2f, 7.6f, coat.eye, ol = true, w = 0.9f)
-            oval(ex, ey + 0.4f, 2.9f, 6.0f, Color(0xFF1B1418), ol = false)
-            // iris shine (lower arc)
-            oval(ex, ey + 4.2f, 4.2f, 2.2f, coat.eye.tint(0.4f).copy(alpha = 0.55f), ol = false)
-            circle(ex - dir * 1.6f, ey - 3.6f, 2.1f, Color.White, ol = false)
-            circle(ex + dir * 2.0f, ey + 1.8f, 1.05f, Color.White, ol = false)
+            oval(ex, ey, 4.0f, 5.4f, Color(0xFF1B1418), ol = false)
+            // coloured lower rim keeps each cat's eye colour
+            oval(ex, ey + 2.8f, 2.8f, 1.6f, coat.eye.copy(alpha = 0.9f), ol = false)
+            circle(ex - dir * 1.0f, ey - 1.9f, 1.5f, Color.White, ol = false)
+            circle(ex + dir * 1.3f, ey + 0.9f, 0.7f, Color.White, ol = false)
             if (headKind == "sleepy") {
-                // heavy eyelids
                 val lid = path {
-                    m(ex - 7.5f, ey - 9f); l(ex + 7.5f, ey - 9f); l(ex + 7.5f, ey - 0.6f)
-                    q(ex, ey + 2.2f, ex - 7.5f, ey - 0.6f); z()
+                    m(ex - 6f, ey - 8f); l(ex + 6f, ey - 8f); l(ex + 6f, ey - 0.4f)
+                    q(ex, ey + 2.0f, ex - 6f, ey - 0.4f); z()
                 }
                 fill(lid, coat.base)
-                strokePath(path { m(ex - 7f, ey - 0.4f); q(ex, ey + 2.4f, ex + 7f, ey - 0.4f) }, inkColor, 1.5f)
+                strokePath(path { m(ex - 6f, ey - 0.4f); q(ex, ey + 2.2f, ex + 6f, ey - 0.4f) }, inkColor, 1.5f)
             }
         }
     }
 
-    // nose
     val nose = path {
-        m(-3.6f, -24.2f); q(0f, -26f, 3.6f, -24.2f); q(2.4f, -20.8f, 0f, -19.8f); q(-2.4f, -20.8f, -3.6f, -24.2f); z()
+        m(-3.2f, -24.2f); q(0f, -25.8f, 3.2f, -24.2f); q(2.2f, -21.4f, 0f, -20.4f); q(-2.2f, -21.4f, -3.2f, -24.2f); z()
     }
     shape(nose, NosePink, 0.7f)
     if (showMouth) {
-        strokePath(path { m(0f, -19.6f); l(0f, -17.6f) }, inkColor, 0.9f)
-        strokePath(path { m(-5.4f, -16.6f); q(-2.7f, -13.2f, 0f, -17.4f); q(2.7f, -13.2f, 5.4f, -16.6f) }, inkColor, 0.9f)
+        strokePath(path { m(0f, -20.2f); l(0f, -18.4f) }, inkColor, 0.9f)
+        if (open) {
+            val mouth = path { m(-4.2f, -17.6f); q(0f, -9.4f, 4.2f, -17.6f); q(0f, -15.6f, -4.2f, -17.6f); z() }
+            shape(mouth, Color(0xFF7A2E3E), 0.8f)
+            oval(0f, -13.4f, 2.4f, 1.4f, Color(0xFFFF8FA3), ol = false)
+        } else {
+            strokePath(path { m(-5f, -17.4f); q(-2.5f, -14.4f, 0f, -18.2f); q(2.5f, -14.4f, 5f, -17.4f) }, inkColor, 0.95f)
+            if (tongue) {
+                val tg = path { m(-1.8f, -15.6f); l(-1.8f, -12.4f); q(0f, -10.6f, 1.8f, -12.4f); l(1.8f, -15.6f); z() }
+                shape(tg, Color(0xFFFF8FA3), 0.6f)
+                line(0f, -15.2f, 0f, -12.6f, Color(0xFFD9576F), 0.6f)
+            }
+        }
     }
-    // whiskers
-    val wc = inkColor.copy(alpha = 0.5f)
+    val wc = inkColor.copy(alpha = 0.45f)
     for (dir in floatArrayOf(-1f, 1f)) {
-        line(dir * 18f, -22.5f, dir * 40f, -27f, wc, 0.8f)
-        line(dir * 18f, -19.5f, dir * 41f, -20f, wc, 0.8f)
-        line(dir * 18f, -16.5f, dir * 39f, -13f, wc, 0.8f)
+        line(dir * 19f, -22f, dir * 38f, -25f, wc, 0.75f)
+        line(dir * 19f, -19.5f, dir * 39f, -19.5f, wc, 0.75f)
+        line(dir * 19f, -17f, dir * 37f, -14.5f, wc, 0.75f)
     }
 }
 

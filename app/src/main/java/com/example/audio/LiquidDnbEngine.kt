@@ -21,9 +21,8 @@ import kotlin.math.tanh
 import kotlin.random.Random
 
 /**
- * 100% original, copyright-free procedural Liquid Drum & Bass synthesizer and feline SFX engine.
- * Synthesizes 172 BPM breakbeats, warm rolling sub-bass, and lush Rhodes-style maj9 chords
- * in lightweight PCM buffers for smooth performance even on older devices.
+ * 100% original, copyright-free procedural music (see [SongSynth]) plus the feline SFX.
+ * A shuffled playlist of full songs: lo-fi, liquid drum & bass, chill house and dreamy boom-bap.
  */
 class LiquidDnbEngine {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -32,6 +31,9 @@ class LiquidDnbEngine {
 
     private val _musicEnabled = MutableStateFlow(true)
     val musicEnabled: StateFlow<Boolean> = _musicEnabled.asStateFlow()
+
+    private val _nowPlaying = MutableStateFlow("")
+    val nowPlaying: StateFlow<String> = _nowPlaying.asStateFlow()
 
     private val _sfxEnabled = MutableStateFlow(true)
     val sfxEnabled: StateFlow<Boolean> = _sfxEnabled.asStateFlow()
@@ -95,134 +97,27 @@ class LiquidDnbEngine {
 
                 track.play()
 
-                // 172 BPM -> 1 bar (4 beats) = 1.3953s -> 16th step = 0.0872s
-                val stepSeconds = 60.0 / 172.0 / 4.0
-                val stepSamples = (sampleRate * stepSeconds).toInt()
-                val buffer = ShortArray(stepSamples)
-
-                // Lush Liquid DnB progression: Fmaj9 -> Dm9 -> Bbmaj7 -> C13
-                val chordProgressions = arrayOf(
-                    doubleArrayOf(174.61, 220.00, 261.63, 329.63, 392.00), // Fmaj9
-                    doubleArrayOf(146.83, 174.61, 220.00, 261.63, 329.63), // Dm9
-                    doubleArrayOf(116.54, 174.61, 220.00, 293.66, 349.23), // Bbmaj7
-                    doubleArrayOf(130.81, 196.00, 233.08, 293.66, 329.63), // C13
-                )
-                val bassRoots = doubleArrayOf(43.65, 36.71, 58.27, 65.41) // F1, D1, Bb1, C2
-                val arpNotes = doubleArrayOf(523.25, 659.25, 783.99, 698.46, 587.33, 440.00)
-
-                // Three original liquid-DnB grooves rotate every bar: a steady pocket,
-                // a syncopated shuffle and a lighter half-time variation.
-                val kickPatterns = arrayOf(
-                    booleanArrayOf(true, false, false, false, false, false, false, false, false, false, true, false, false, false, false, false),
-                    booleanArrayOf(true, false, false, false, false, false, true, false, false, false, false, false, true, false, false, false),
-                    booleanArrayOf(true, false, false, false, false, false, false, false, true, false, false, false, false, false, true, false),
-                )
-                val snarePatterns = arrayOf(
-                    booleanArrayOf(false, false, false, false, true, false, false, true, false, true, false, false, true, false, false, false),
-                    booleanArrayOf(false, false, false, false, true, false, false, false, false, false, true, false, true, false, false, false),
-                    booleanArrayOf(false, false, false, false, true, false, false, false, false, false, false, false, true, false, false, false),
-                )
-                val hatPatterns = arrayOf(
-                    booleanArrayOf(true, false, true, true, true, false, true, false, true, false, true, true, true, false, true, true),
-                    booleanArrayOf(true, false, true, false, true, true, false, true, true, false, true, false, true, true, false, true),
-                    booleanArrayOf(true, false, false, true, true, false, true, false, true, false, false, true, true, false, true, false),
-                )
-                val bassPatterns = arrayOf(
-                    booleanArrayOf(true, false, false, true, false, false, true, false, true, false, false, false, true, false, true, false),
-                    booleanArrayOf(true, false, false, false, true, false, true, false, false, false, true, false, true, false, false, false),
-                    booleanArrayOf(true, false, false, true, false, false, false, false, true, false, false, true, false, false, true, false),
-                )
-
-                var step = 0
-                var bar = 0
-                var padPhase = 0.0
-                var padEnvelope = 0.0
-                var bassEnv = 0.0
-                var bassPhase = 0.0
-                var arpFreq = 0.0
-                var arpEnv = 0.0
-                var arpPhase = 0.0
-                val rng = Random(42)
-
+                // A playlist of original songs, each with its own tempo, key, chords, drums and tune.
+                // The order is shuffled on every launch and never repeats the same song back to back.
+                var order = TrackLibrary.tracks.shuffled()
+                var next = 0
+                var lastName = ""
                 while (isActive && _musicEnabled.value && isLifecycleResumed) {
-                    val chordIdx = (bar / 2) % chordProgressions.size
-                    val chord = chordProgressions[chordIdx]
-                    val bassFreq = bassRoots[chordIdx]
-
-                    val groove = (bar % kickPatterns.size)
-                    val isKick = kickPatterns[groove][step]
-                    val isSnare = snarePatterns[groove][step]
-                    val isGhostSnare = (groove == 1 && step == 10) || (groove == 0 && step == 7)
-                    val isHat = hatPatterns[groove][step]
-                    if (step == 0 && bar % 2 == 0) padEnvelope = 1.0
-                    if (bassPatterns[groove][step]) bassEnv = 1.0
-                    if (step % (if (groove == 2) 4 else 3) == 0) {
-                        arpFreq = arpNotes[(step + bar * (groove + 1)) % arpNotes.size]
-                        arpEnv = if (groove == 1) 0.34 else 0.45
+                    if (next >= order.size) {
+                        order = TrackLibrary.tracks.shuffled()
+                        if (order.size > 1 && order.first().name == lastName) order = order.drop(1) + order.first()
+                        next = 0
                     }
-
-                    for (i in 0 until stepSamples) {
-                        val t = i.toDouble() / sampleRate
-                        var mix = 0.0
-
-                        // 1. Warm Rhodes Pad Chord
-                        var padSum = 0.0
-                        for (n in chord.indices) {
-                            val freq = chord[n]
-                            padSum += sin(2.0 * PI * freq * (padPhase + t)) * 0.14
-                        }
-                        padEnvelope *= 0.99993
-                        mix += padSum * (0.35 + 0.65 * padEnvelope)
-
-                        // 2. Rolling Sub-Bass
-                        bassPhase += bassFreq / sampleRate
-                        if (bassPhase > 1.0) bassPhase -= 1.0
-                        val sub = sin(2.0 * PI * bassPhase) + 0.25 * sin(4.0 * PI * bassPhase)
-                        bassEnv *= 0.9994
-                        mix += tanh(sub * 1.2) * bassEnv * 0.34
-
-                        // 3. Punchy Liquid Kick
-                        if (isKick) {
-                            val kEnv = exp(-t * 28.0)
-                            val kFreq = 46.0 + 115.0 * exp(-t * 48.0)
-                            mix += sin(2.0 * PI * kFreq * t) * kEnv * 0.55
-                        }
-
-                        // 4. Snare / Ghost Snare
-                        if (isSnare) {
-                            val gain = if (isGhostSnare) 0.18 else 0.42
-                            val sBody = sin(2.0 * PI * 195.0 * t) * exp(-t * 24.0)
-                            val sNoise = (rng.nextDouble() * 2.0 - 1.0) * exp(-t * 18.0)
-                            mix += (sBody * 0.45 + sNoise * 0.55) * gain
-                        }
-
-                        // 5. Crisp Liquid Hi-Hat
-                        if (isHat) {
-                            val hDecay = if (step % 4 == 2) 32.0 else 55.0
-                            val hNoise = (rng.nextDouble() * 2.0 - 1.0) * exp(-t * hDecay)
-                            mix += hNoise * 0.11
-                        }
-
-                        // 6. Dreamy Bell Pluck
-                        if (arpEnv > 0.01) {
-                            arpPhase += arpFreq / sampleRate
-                            if (arpPhase > 1.0) arpPhase -= 1.0
-                            arpEnv *= 0.9988
-                            mix += sin(2.0 * PI * arpPhase) * arpEnv * 0.15
-                        }
-
-                        val clamped = (tanh(mix * 0.85) * 24000.0).toInt().coerceIn(-32767, 32767)
-                        buffer[i] = clamped.toShort()
+                    val spec = order[next++]
+                    lastName = spec.name
+                    _nowPlaying.value = spec.name
+                    val synth = SongSynth(spec, sampleRate)
+                    val buffer = ShortArray(synth.maxStepSamples)
+                    while (isActive && _musicEnabled.value && isLifecycleResumed && !synth.done) {
+                        val n = synth.renderStep(buffer)
+                        val written = track.write(buffer, 0, n)
+                        if (written < 0) delay(50)
                     }
-
-                    padPhase += stepSeconds
-                    val written = track.write(buffer, 0, buffer.size)
-                    if (written < 0) {
-                        delay(50)
-                    }
-
-                    step = (step + 1) % 16
-                    if (step == 0) bar++
                 }
             } catch (t: Throwable) {
                 Log.w("LiquidDnbEngine", "Audio loop stopped: ${t.message}")
