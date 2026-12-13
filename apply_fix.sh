@@ -1,29 +1,14 @@
 #!/data/data/com.termux/files/usr/bin/bash
-set -euo pipefail
+# Run from the ClusterCat repo root (the folder that contains .git), after unzipping this package into it.
+set -e
+cd "$(dirname "$0")"
+[ -d .git ] || { echo "ERROR: run this inside your ClusterCat repo (folder with .git)"; exit 1; }
 
-ROOT="$(cd "$(dirname "$0")" && pwd)"
-cd "$ROOT"
+# Dead leftover from the old part system (nothing references it any more)
+rm -f app/src/main/java/com/example/ui/components/ExtraPartDrawers.kt
+rm -f app/src/main/java/com/example/ui/components/CatPartDrawers.kt
 
-if [ ! -d ".git" ]; then
-  echo "ERROR: Run this from the ClusterCat repository root (the folder containing .git)."
-  exit 1
-fi
-
-mkdir -p .github/workflows
-cp ".github/workflows/main.yml" ".github/workflows/main.yml.new"
-mv ".github/workflows/main.yml.new" ".github/workflows/main.yml"
-
-# The existing Deno workflow is what currently fails: it lints a Node.js test
-# file as Deno code. This Android project should use the Android CI workflow.
-if [ -f ".github/workflows/deno.yml" ]; then
-  rm ".github/workflows/deno.yml"
-  echo "Removed obsolete Deno workflow."
-fi
-
-echo
-echo "Android workflow installed."
-echo "Next run:"
-echo "  git status"
-echo "  git add .github/workflows/main.yml .github/workflows/deno.yml"
-echo '  git commit -m "ci: add Android debug APK build workflow"'
-echo "  git push origin main"
+git add -A
+git commit -m "Fix build: CatEntity has no name (use species name), drop dead drawers, show errors in CI"
+git push origin main
+echo "Pushed. Watch: https://github.com/M1staBK/ClusterCat/actions"

@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.audio.LiquidDnbEngine
 import com.example.data.GameRepository
 import com.example.data.HatchOutcome
+import com.example.game.CatCatalog
 import com.example.game.CatEntity
 import com.example.game.CatGenetics
 import com.example.game.DecorSlot
@@ -214,15 +215,16 @@ class GameViewModel(
 
     fun sacrificeCatToVoid(cat: CatEntity) {
         val profile = (profileState.value as? UiState.Success)?.data ?: return
+        val catName = CatCatalog.getCat(cat.speciesId).name
         if (cat.pinned) {
-            _statusBanner.value = "${cat.name} is Favorited! Unpin first before sacrificing."
+            _statusBanner.value = "$catName is Favorited! Unpin first before sacrificing."
             return
         }
         viewModelScope.launch {
             repository.sacrificeCat(currentUserId, cat, profile)
                 .onSuccess { whiskers ->
                     audioEngine.playVoidWhoosh()
-                    _statusBanner.value = "${cat.name} entered The Void (+$whiskers Whiskers)"
+                    _statusBanner.value = "$catName entered The Void (+$whiskers Whiskers)"
                 }
                 .onFailure { _statusBanner.value = it.message ?: "Failed to sacrifice cat" }
         }
