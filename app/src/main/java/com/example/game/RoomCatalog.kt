@@ -14,6 +14,15 @@ enum class DecorSlot(val label: String) {
 data class WallDef(val id: String, val name: String, val styleKind: WallStyle, val colorA: Long, val colorB: Long, val cost: Long)
 data class FloorDef(val id: String, val name: String, val styleKind: FloorStyle, val colorA: Long, val colorB: Long, val cost: Long)
 data class DecorDef(val id: String, val name: String, val slot: DecorSlot, val cost: Long)
+data class RoomPresetDef(
+    val id: String,
+    val name: String,
+    val description: String,
+    val wallId: String,
+    val floorId: String,
+    val decorIds: List<String>,
+    val cost: Long,
+)
 
 object RoomCatalog {
     val walls: List<WallDef> = listOf(
@@ -51,6 +60,14 @@ object RoomCatalog {
         DecorDef("rug_stripes", "Striped Rug", DecorSlot.RUG, 40),
     )
 
+    val presets: List<RoomPresetDef> = listOf(
+        RoomPresetDef("theme_cafe", "Cozy Cat Café", "Warm timber, soft lights and a leafy corner.", "wall_sage", "floor_wood", listOf("window_sunset", "string_lights", "plant_pot", "cat_tree", "rug_paw"), 220),
+        RoomPresetDef("theme_arcade", "Neon Meow Arcade", "Midnight walls, cool tiles and electric colour.", "wall_night", "floor_tiles", listOf("window_night", "string_lights", "poster_paw", "fish_tank", "rug_stripes"), 300),
+        RoomPresetDef("theme_fixup", "Fixer-Upper Den", "A shabby lilac room ready for a makeover.", "wall_lilac", "floor_wood", listOf("window_day", "plant_pot", "rug_round"), 140),
+    )
+
+    fun presetDef(id: String): RoomPresetDef? = presets.firstOrNull { it.id == id }
+
     fun wall(id: String): WallDef = walls.firstOrNull { it.id == id } ?: walls.first()
     fun floor(id: String): FloorDef = floors.firstOrNull { it.id == id } ?: floors.first()
     fun decorDef(id: String): DecorDef? = decor.firstOrNull { it.id == id }
@@ -60,6 +77,7 @@ object RoomCatalog {
         walls.firstOrNull { it.id == id }?.cost
             ?: floors.firstOrNull { it.id == id }?.cost
             ?: decor.firstOrNull { it.id == id }?.cost
+            ?: presetDef(id)?.cost
 
     fun isUnlocked(id: String, profile: PlayerProfile): Boolean {
         val cost = costOf(id) ?: return false

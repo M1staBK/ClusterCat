@@ -22,6 +22,7 @@ data class HatchOutcome(
     val isNewSpecies: Boolean,
     val newlyCompletedSetIds: List<String>,
     val bonusYarn: Long,
+    val spawnedCats: List<CatEntity> = listOf(cat),
 )
 
 /**
@@ -204,34 +205,46 @@ class GameRepository(context: Context) {
         require(eggsFlow.value.any { it.id == egg.id }) { "Egg no longer exists" }
 
         val species = CatCatalog.getCat(egg.speciesId)
-        val cat = CatEntity(
-            id = newEggId("cat"),
-            userId = userId,
-            speciesId = species.id,
-            generation = (maxGeneration + 1).coerceIn(1, 99999),
-            pinned = false,
-            posX = 0.12 + Random.nextDouble() * 0.76,
-            posY = 0.10 + Random.nextDouble() * 0.80,
-        )
-
+        val set = CatCatalog.getSet(species.setId)
+        // A hatch releases a little trio from the same collection. Species are shuffled
+        // independently so repeated eggs still produce different combinations.
+        val trioDefs = (set.catIds.mapNotNull { CatCatalog.findCat(it) }.shuffled().take(3))
+            .ifEmpty { listOf(species) }
+        val existingCats = catsFlow.value
+        val roomLeft = (p.nestCapacity - existingCats.count { !it.inStorage }).coerceAtLeast(0)
+        require(roomLeft >= trioDefs.size) { "The room needs ${trioDefs.size} free spaces for this set hatch. Store a cat first." }
+        val spawned = trioDefs.mapIndexed { index, def ->
+            CatEntity(
+                id = newEggId("cat"),
+                userId = userId,
+                speciesId = def.id,
+                generation = (maxGeneration + 1).coerceIn(1, 99999),
+                pinned = false,
+                posX = (0.12 + Random.nextDouble() * 0.76),
+                posY = (0.10 + Random.nextDouble() * 0.80),
+            )
+        }
+        val cat = spawned.first()
         val oldSet = p.discoveredCatIds.toSet()
-        val isNew = species.id !in oldSet
-        val updated = if (isNew) (p.discoveredCatIds + species.id).distinct() else p.discoveredCatIds
-        val updatedSet = updated.toSet()
+        val isNew = spawned.any { it.speciesId !in oldSet }
+        val discoveredNow = (p.discoveredCatIds + spawned.map { it.speciesId }).distinct()
+        val updatedSet = discoveredNow.toSet()
 
-        val newlyCompletedSets = CatCatalog.sets.filter { set ->
-            !CatCatalog.isSetComplete(set, oldSet) && CatCatalog.isSetComplete(set, updatedSet)
+        val newlyCompletedSets = CatCatalog.sets.filter { setDef ->
+            !CatCatalog.isSetComplete(setDef, oldSet) && CatCatalog.isSetComplete(setDef, updatedSet)
         }
         val setBonusYarn = newlyCompletedSets.sumOf { it.rewardYarn }
-        val hatchWhiskers = 10L + (if (isNew) 15L else 0L)
+        val hatchWhiskers = spawned.sumOf { spawnedCat ->
+            10L + (if (spawnedCat.speciesId !in oldSet) 15L else 0L)
+        }
 
         eggsFlow.value = eggsFlow.value.filterNot { it.id == egg.id }
-        catsFlow.value = catsFlow.value + cat
+        catsFlow.value = catsFlow.value + spawned
         profileFlow.value = p.copy(
             whiskers = (p.whiskers + hatchWhiskers).coerceAtMost(100_000_000L),
             yarn = (p.yarn + setBonusYarn).coerceAtMost(1_000_000L),
-            totalHatched = (p.totalHatched + 1).coerceAtMost(10_000_000),
-            discoveredCatIds = updated,
+            totalHatched = (p.totalHatched + spawned.size).coerceAtMost(10_000_000),
+            discoveredCatIds = discoveredNow,
         )
 
         HatchOutcome(
@@ -239,7 +252,17 @@ class GameRepository(context: Context) {
             isNewSpecies = isNew,
             newlyCompletedSetIds = newlyCompletedSets.map { it.id },
             bonusYarn = setBonusYarn,
+            spawnedCats = spawned,
         )
+    }
+
+    suspend fun setCatStored(cat: CatEntity, stored: Boolean): Result<Unit> = mutate {
+        require(catsFlow.value.any { it.id == cat.id }) { "Cat no longer exists" }
+        if (stored) {
+            require(cat.pinned.not()) { "Unfavorite this cat before putting it in storage." }
+            require(catsFlow.value.count { !it.inStorage } > 1) { "Keep at least one cat in your room." }
+        }
+        catsFlow.value = catsFlow.value.map { if (it.id == cat.id) it.copy(inStorage = stored) else it }
     }
 
     suspend fun sacrificeCat(userId: String, cat: CatEntity, profile: PlayerProfile): Result<Long> = mutate {
@@ -373,7 +396,14 @@ class GameRepository(context: Context) {
         val wall = RoomCatalog.walls.firstOrNull { it.id == itemId }
         val floor = RoomCatalog.floors.firstOrNull { it.id == itemId }
         val decor = RoomCatalog.decorDef(itemId)
+        val preset = RoomCatalog.presetDef(itemId)
         next = when {
+            preset != null -> next.copy(
+                wallId = preset.wallId,
+                floorId = preset.floorId,
+                decorIds = preset.decorIds,
+                unlockedRoomIds = (next.unlockedRoomIds + preset.id + preset.wallId + preset.floorId + preset.decorIds).distinct(),
+            )
             wall != null -> next.copy(wallId = wall.id)
             floor != null -> next.copy(floorId = floor.id)
             decor != null -> {
@@ -462,6 +492,7 @@ private fun CatEntity.toJson() = JSONObject().apply {
     put("pinned", pinned)
     put("posX", posX)
     put("posY", posY)
+    put("inStorage", inStorage)
 }
 
 /** Returns null for cats saved by the old part-based version (they have no species). */
@@ -477,6 +508,7 @@ private fun JSONObject.toCat(): CatEntity? {
         pinned = optBoolean("pinned", d.pinned),
         posX = optDouble("posX", d.posX),
         posY = optDouble("posY", d.posY),
+        inStorage = optBoolean("inStorage", d.inStorage),
     )
 }
 

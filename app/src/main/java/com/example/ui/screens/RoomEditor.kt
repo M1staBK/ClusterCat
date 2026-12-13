@@ -57,11 +57,12 @@ import com.example.ui.theme.MintRibbonInactive
 import com.example.ui.theme.ParchmentCream
 import com.example.ui.theme.ParchmentWarm
 
-private enum class RoomTabKind { WALL, FLOOR, DECOR }
+private enum class RoomTabKind { THEME, WALL, FLOOR, DECOR }
 
 private class RoomTab(val label: String, val kind: RoomTabKind, val slot: DecorSlot?)
 
 private val roomTabs = listOf(
+    RoomTab("Themes", RoomTabKind.THEME, null),
     RoomTab("Walls", RoomTabKind.WALL, null),
     RoomTab("Floors", RoomTabKind.FLOOR, null),
     RoomTab("Windows", RoomTabKind.DECOR, DecorSlot.WINDOW),
@@ -89,6 +90,7 @@ fun RoomEditorSheet(
     val tab = roomTabs[tabIndex]
 
     val items: List<RoomTileItem> = when (tab.kind) {
+        RoomTabKind.THEME -> RoomCatalog.presets.map { RoomTileItem(it.id, it.name, it.cost) }
         RoomTabKind.WALL -> RoomCatalog.walls.map { RoomTileItem(it.id, it.name, it.cost) }
         RoomTabKind.FLOOR -> RoomCatalog.floors.map { RoomTileItem(it.id, it.name, it.cost) }
         RoomTabKind.DECOR -> RoomCatalog.decor.filter { it.slot == tab.slot }
@@ -96,6 +98,9 @@ fun RoomEditorSheet(
     }
 
     fun isEquipped(id: String): Boolean = when (tab.kind) {
+        RoomTabKind.THEME -> RoomCatalog.presetDef(id)?.let { preset ->
+            profile.wallId == preset.wallId && profile.floorId == preset.floorId && profile.decorIds == preset.decorIds
+        } ?: false
         RoomTabKind.WALL -> profile.wallId == id
         RoomTabKind.FLOOR -> profile.floorId == id
         RoomTabKind.DECOR -> id in profile.decorIds
@@ -209,6 +214,14 @@ fun RoomEditorSheet(
                         onClick = { onSelectItem(item.id) },
                     ) {
                         when (tab.kind) {
+                            RoomTabKind.THEME -> RoomCatalog.presetDef(item.id)?.let { preset ->
+                                RoomBackdrop(
+                                    wallId = preset.wallId,
+                                    floorId = preset.floorId,
+                                    decorIds = preset.decorIds,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
                             RoomTabKind.WALL -> RoomBackdrop(
                                 wallId = item.id,
                                 floorId = profile.floorId,

@@ -176,8 +176,8 @@ class GameViewModel(
             return
         }
 
-        if (cats.size >= profile.nestCapacity) {
-            _statusBanner.value = "Nest full (${cats.size}/${profile.nestCapacity})! Yeet a cat into The Void to make room."
+        if (cats.count { !it.inStorage } + 3 > profile.nestCapacity) {
+            _statusBanner.value = "Make room for the three new cats! Use the Carry Box or The Void."
             return
         }
 
@@ -210,6 +210,14 @@ class GameViewModel(
         viewModelScope.launch {
             repository.toggleCatPinned(currentUserId, cat)
                 .onFailure { _statusBanner.value = it.message ?: "Failed to update cat" }
+        }
+    }
+
+    fun setCatStored(cat: CatEntity, stored: Boolean) {
+        viewModelScope.launch {
+            repository.setCatStored(cat, stored)
+                .onSuccess { _statusBanner.value = if (stored) "${CatCatalog.getCat(cat.speciesId).name} moved into the Carry Box." else "${CatCatalog.getCat(cat.speciesId).name} returned to the room." }
+                .onFailure { _statusBanner.value = it.message ?: "Could not move cat" }
         }
     }
 

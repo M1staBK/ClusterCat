@@ -2,6 +2,11 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -19,12 +24,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -34,6 +41,7 @@ import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -55,6 +63,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -63,6 +72,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.HatchOutcome
@@ -117,6 +130,7 @@ fun NestScreen(
     var showGrimoire by remember { mutableStateOf(false) }
     var showRoomEditor by remember { mutableStateOf(false) }
     var showDailyDialog by remember { mutableStateOf(false) }
+    var showStorage by remember { mutableStateOf(false) }
     var inspectedCat by remember { mutableStateOf<CatEntity?>(null) }
 
     Box(
@@ -154,7 +168,9 @@ fun NestScreen(
 
             is UiState.Success -> {
                 val profile = pState.data
-                val cats = (catsState as? UiState.Success)?.data ?: emptyList()
+                val allCats = (catsState as? UiState.Success)?.data ?: emptyList()
+                val cats = allCats.filterNot { it.inStorage }
+                val storedCats = allCats.filter { it.inStorage }
                 val eggs = (eggsState as? UiState.Success)?.data ?: emptyList()
 
                 if (profile == null) {
@@ -240,6 +256,8 @@ fun NestScreen(
                             onOpenGrimoire = { showGrimoire = true },
                             onOpenRoom = { showRoomEditor = true },
                             onToggleSoup = { viewModel.toggleSoupMode() },
+                            onOpenStorage = { showStorage = true },
+                            storedCount = storedCats.size,
                         )
                     }
 
@@ -252,7 +270,16 @@ fun NestScreen(
                                 viewModel.sacrificeCatToVoid(liveCat)
                                 inspectedCat = null
                             },
+                            onStore = { viewModel.setCatStored(liveCat, true); inspectedCat = null },
                             onDismiss = { inspectedCat = null },
+                        )
+                    }
+
+                    if (showStorage) {
+                        CarryBoxDialog(
+                            cats = storedCats,
+                            onRelease = { viewModel.setCatStored(it, false) },
+                            onDismiss = { showStorage = false },
                         )
                     }
 
@@ -518,11 +545,27 @@ private fun RoomPlayfield(
                         val selectedForSoup = cat.id in soupSelectedIds
                         val normX = cat.posX.toFloat().coerceIn(0.03f, 0.97f)
                         val normY = cat.posY.toFloat().coerceIn(0f, 1f)
+                        val wanderTransition = rememberInfiniteTransition(label = "cat_wander_${cat.id}")
+                        val wander by wanderTransition.animateFloat(
+                            initialValue = 0f,
+                            targetValue = 1f,
+                            animationSpec = infiniteRepeatable(
+                                animation = tween(durationMillis = 5200 + (index % 5) * 630, easing = androidx.compose.animation.core.LinearEasing),
+                                repeatMode = RepeatMode.Reverse,
+                            ),
+                            label = "wander_${cat.id}",
+                        )
+                        val phase = wander * (2f * PI.toFloat()) + index * 1.7f
+                        val sleeping = wander < 0.16f
+                        val inCradle = normX in 0.30f..0.70f && normY in 0.40f..0.72f
+                        val playingInCradle = inCradle && wander in 0.34f..0.78f
+                        val roamX = if (sleeping) 0f else sin(phase) * 0.035f
+                        val roamY = if (sleeping) 0f else cos(phase * 0.8f) * 0.022f
                         val sprite = 68.dp + 28.dp * normY
                         val minTop = floorTop - sprite * 0.55f
                         val maxTop = fieldH - sprite - 22.dp
-                        val xDp = (fieldW - sprite) * normX
-                        val yDp = minTop + (maxTop - minTop) * normY
+                        val xDp = (fieldW - sprite) * (normX + roamX).coerceIn(0.02f, 0.96f)
+                        val yDp = minTop + (maxTop - minTop) * (normY + roamY).coerceIn(0.02f, 0.98f)
 
                         Column(
                             modifier = Modifier
@@ -545,9 +588,17 @@ private fun RoomPlayfield(
                             Box {
                                 CatSprite(
                                     speciesId = cat.speciesId,
+                                    modifier = Modifier.graphicsLayer(rotationZ = if (playingInCradle) sin(phase) * 4.5f else 0f),
                                     size = sprite,
                                     phaseOffsetMs = index * 317,
                                 )
+                                if (sleeping) {
+                                    Text("zZ", modifier = Modifier.align(Alignment.TopEnd).padding(end = 7.dp), color = ParchmentCream, fontWeight = FontWeight.ExtraBold)
+                                } else if (playingInCradle) {
+                                    Text("♥", modifier = Modifier.align(Alignment.TopEnd).padding(end = 7.dp), color = GoldCompleted, fontWeight = FontWeight.ExtraBold)
+                                } else if (wander in 0.58f..0.78f) {
+                                    Text("✦", modifier = Modifier.align(Alignment.TopEnd).padding(end = 7.dp), color = GoldCompleted, fontWeight = FontWeight.ExtraBold)
+                                }
                                 if (cat.pinned) {
                                     Icon(
                                         imageVector = Icons.Default.Favorite,
@@ -696,6 +747,8 @@ private fun BottomActionDock(
     onOpenGrimoire: () -> Unit,
     onOpenRoom: () -> Unit,
     onToggleSoup: () -> Unit,
+    onOpenStorage: () -> Unit,
+    storedCount: Int,
 ) {
     Row(
         modifier = Modifier
@@ -716,6 +769,13 @@ private fun BottomActionDock(
             containerColor = GoldCompleted,
             onClick = onOpenRoom,
             modifier = Modifier.weight(1f).testTag("open_room_button"),
+        )
+        DockButton(
+            label = "Box $storedCount",
+            icon = Icons.Default.Inventory2,
+            containerColor = ParchmentCream,
+            onClick = onOpenStorage,
+            modifier = Modifier.weight(1f).testTag("open_storage_button"),
         )
         DockButton(
             label = "Soup",
@@ -761,10 +821,60 @@ private fun DockButton(
 }
 
 @Composable
+private fun CarryBoxDialog(
+    cats: List<CatEntity>,
+    onRelease: (CatEntity) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = ParchmentCream,
+            border = BorderStroke(3.dp, InkBlack),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column {
+                        Text("CARRY BOX", style = MaterialTheme.typography.titleLarge.copy(color = InkBlack, fontWeight = FontWeight.Bold))
+                        Text("Stored cats rest here until you bring them back.", style = MaterialTheme.typography.labelSmall.copy(color = InkCharcoal))
+                    }
+                    SketchyCloseButton(onClick = onDismiss)
+                }
+                if (cats.isEmpty()) {
+                    Text("Your box is empty. Tap a cat in the room and choose ‘Put in Carry Box’.", color = InkCharcoal, textAlign = TextAlign.Center, modifier = Modifier.padding(18.dp))
+                } else {
+                    androidx.compose.foundation.lazy.LazyColumn(modifier = Modifier.heightIn(max = 380.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(cats, key = { it.id }) { cat ->
+                            val species = CatCatalog.getCat(cat.speciesId)
+                            Surface(color = ParchmentWarm, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.5.dp, InkBlack), onClick = { onRelease(cat) }) {
+                                Row(modifier = Modifier.fillMaxWidth().padding(6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    CatSprite(speciesId = cat.speciesId, size = 54.dp, animate = false)
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(species.name, color = InkBlack, fontWeight = FontWeight.Bold)
+                                        Text("${CatCatalog.getSet(species.setId).name} • Gen ${cat.generation}", color = InkCharcoal, style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    Text("RETURN", color = InkBlack, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun CatInspectorDialog(
     cat: CatEntity,
     onTogglePin: () -> Unit,
     onSacrifice: () -> Unit,
+    onStore: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     BackHandler { onDismiss() }
@@ -833,6 +943,15 @@ private fun CatInspectorDialog(
                 )
 
                 Button(
+                    onClick = onStore,
+                    enabled = !cat.pinned,
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MintRibbonInactive, contentColor = InkBlack),
+                    border = BorderStroke(2.dp, InkBlack),
+                ) { Text("Put in Carry Box", fontWeight = FontWeight.Bold) }
+
+                Button(
                     onClick = onSacrifice,
                     enabled = !cat.pinned,
                     modifier = Modifier.fillMaxWidth().height(52.dp).testTag("yeet_void_button"),
@@ -899,10 +1018,16 @@ private fun HatchCelebrationDialog(
                     style = MaterialTheme.typography.titleMedium.copy(color = InkCharcoal),
                 )
 
-                CatSprite(
-                    speciesId = cat.speciesId,
-                    size = 170.dp,
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    outcome.spawnedCats.forEachIndexed { i, hatchCat ->
+                        CatSprite(
+                            speciesId = hatchCat.speciesId,
+                            size = if (outcome.spawnedCats.size > 1) 92.dp else 150.dp,
+                            phaseOffsetMs = i * 420,
+                        )
+                    }
+                }
+                Text("A whole set joined your room!", style = MaterialTheme.typography.labelLarge.copy(color = InkCharcoal, fontWeight = FontWeight.Bold))
 
                 Text(
                     text = "${set.name} set",

@@ -31,6 +31,8 @@ data class CatEntity(
     val pinned: Boolean = false,
     val posX: Double = 0.5,
     val posY: Double = 0.5,
+    /** Cats in the carrying box are saved but do not occupy the active room. */
+    val inStorage: Boolean = false,
 )
 
 /** An egg laid in the nest. It never opens by itself: the player has to tap it. */

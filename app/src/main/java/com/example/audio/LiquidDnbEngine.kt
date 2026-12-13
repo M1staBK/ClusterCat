@@ -110,11 +110,28 @@ class LiquidDnbEngine {
                 val bassRoots = doubleArrayOf(43.65, 36.71, 58.27, 65.41) // F1, D1, Bb1, C2
                 val arpNotes = doubleArrayOf(523.25, 659.25, 783.99, 698.46, 587.33, 440.00)
 
-                // Classic Liquid Amen-style 16-step pattern
-                val kickSteps = booleanArrayOf(true, false, false, false, false, false, false, false, false, false, true, false, false, false, false, false)
-                val snareSteps = booleanArrayOf(false, false, false, false, true, false, false, true, false, true, false, false, true, false, false, false)
-                val hatSteps = booleanArrayOf(true, false, true, true, true, false, true, false, true, false, true, true, true, false, true, true)
-                val bassSteps = booleanArrayOf(true, false, false, true, false, false, true, false, true, false, false, false, true, false, true, false)
+                // Three original liquid-DnB grooves rotate every bar: a steady pocket,
+                // a syncopated shuffle and a lighter half-time variation.
+                val kickPatterns = arrayOf(
+                    booleanArrayOf(true, false, false, false, false, false, false, false, false, false, true, false, false, false, false, false),
+                    booleanArrayOf(true, false, false, false, false, false, true, false, false, false, false, false, true, false, false, false),
+                    booleanArrayOf(true, false, false, false, false, false, false, false, true, false, false, false, false, false, true, false),
+                )
+                val snarePatterns = arrayOf(
+                    booleanArrayOf(false, false, false, false, true, false, false, true, false, true, false, false, true, false, false, false),
+                    booleanArrayOf(false, false, false, false, true, false, false, false, false, false, true, false, true, false, false, false),
+                    booleanArrayOf(false, false, false, false, true, false, false, false, false, false, false, false, true, false, false, false),
+                )
+                val hatPatterns = arrayOf(
+                    booleanArrayOf(true, false, true, true, true, false, true, false, true, false, true, true, true, false, true, true),
+                    booleanArrayOf(true, false, true, false, true, true, false, true, true, false, true, false, true, true, false, true),
+                    booleanArrayOf(true, false, false, true, true, false, true, false, true, false, false, true, true, false, true, false),
+                )
+                val bassPatterns = arrayOf(
+                    booleanArrayOf(true, false, false, true, false, false, true, false, true, false, false, false, true, false, true, false),
+                    booleanArrayOf(true, false, false, false, true, false, true, false, false, false, true, false, true, false, false, false),
+                    booleanArrayOf(true, false, false, true, false, false, false, false, true, false, false, true, false, false, true, false),
+                )
 
                 var step = 0
                 var bar = 0
@@ -132,15 +149,16 @@ class LiquidDnbEngine {
                     val chord = chordProgressions[chordIdx]
                     val bassFreq = bassRoots[chordIdx]
 
-                    val isKick = kickSteps[step]
-                    val isSnare = snareSteps[step]
-                    val isGhostSnare = step == 7 || step == 9
-                    val isHat = hatSteps[step]
+                    val groove = (bar % kickPatterns.size)
+                    val isKick = kickPatterns[groove][step]
+                    val isSnare = snarePatterns[groove][step]
+                    val isGhostSnare = (groove == 1 && step == 10) || (groove == 0 && step == 7)
+                    val isHat = hatPatterns[groove][step]
                     if (step == 0 && bar % 2 == 0) padEnvelope = 1.0
-                    if (bassSteps[step]) bassEnv = 1.0
-                    if (step % 3 == 0) {
-                        arpFreq = arpNotes[(step + bar) % arpNotes.size]
-                        arpEnv = 0.45
+                    if (bassPatterns[groove][step]) bassEnv = 1.0
+                    if (step % (if (groove == 2) 4 else 3) == 0) {
+                        arpFreq = arpNotes[(step + bar * (groove + 1)) % arpNotes.size]
+                        arpEnv = if (groove == 1) 0.34 else 0.45
                     }
 
                     for (i in 0 until stepSamples) {
