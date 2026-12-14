@@ -37,6 +37,12 @@ class GameViewModel(
         const val STOP_TIMEOUT_MS = 5000L
         /** A new egg is laid by itself this often while there is a free slot. */
         const val AUTO_LAY_INTERVAL_MS = 12_000L
+        /** Fish bones it costs to breed two cats. */
+        const val BREED_COST = 40L
+        const val EGG_PRICE_FISH = 80L
+        const val EGG_PRICE_RARE_YARN = 6L
+        const val EGG_PRICE_EPIC_YARN = 12L
+        const val TONIC_PRICE_YARN = 3L
     }
 
     val profileState: StateFlow<UiState<PlayerProfile?>> = repository.observeProfile(currentUserId)
@@ -97,6 +103,10 @@ class GameViewModel(
     private val _soupSelectedIds = MutableStateFlow<List<String>>(emptyList())
     val soupSelectedIds: StateFlow<List<String>> = _soupSelectedIds.asStateFlow()
 
+    /** The first cat picked for breeding; the next cat you tap becomes its partner. */
+    private val _breedFirst = MutableStateFlow<CatEntity?>(null)
+    val breedFirst: StateFlow<CatEntity?> = _breedFirst.asStateFlow()
+
     private var lastLevel = 0
 
     init {
@@ -109,7 +119,7 @@ class GameViewModel(
             repository.unlockSeasonRooms().onSuccess { names ->
                 if (names.isNotEmpty()) {
                     audioEngine.playRewardChime()
-                    _statusBanner.value = "Seasonal room unlocked: ${names.joinToString(", ")}! Find it in Rooms."
+                    _statusBanner.value = "Seasonal room unlocked: ${names.joinToString(", ")}! Find it in The Den."
                 }
             }
         }
@@ -207,7 +217,7 @@ class GameViewModel(
 
         val inRoom = activeCats(cats).size
         if (inRoom >= profile.nestCapacity) {
-            _statusBanner.value = "Room full ($inRoom/${profile.nestCapacity})! Put a cat in the carrier or yeet one into The Void."
+            _statusBanner.value = "Room full ($inRoom/${profile.nestCapacity})! Put a cat in storage or yeet one into The Void."
             return
         }
 
@@ -245,7 +255,7 @@ class GameViewModel(
 
     fun sacrificeCatToVoid(cat: CatEntity) {
         val profile = (profileState.value as? UiState.Success)?.data ?: return
-        val catName = CatCatalog.getCat(cat.speciesId).name
+        val catName = if (cat.isPure) CatCatalog.getCat(cat.speciesId).name else "Hybrid cat"
         if (cat.pinned) {
             _statusBanner.value = "$catName is Favorited! Unpin first before sacrificing."
             return
@@ -257,6 +267,92 @@ class GameViewModel(
                     _statusBanner.value = "$catName entered The Void (+$whiskers fish)"
                 }
                 .onFailure { _statusBanner.value = it.message ?: "Failed to sacrifice cat" }
+        }
+    }
+
+    // ------------------------------------------------------------ breeding
+
+    fun startBreeding(cat: CatEntity) {
+        _breedFirst.value = cat
+        _soupModeActive.value = false
+        _statusBanner.value = "Now tap a partner for this cat (breeding costs $BREED_COST fish bones)."
+    }
+
+    fun cancelBreeding() {
+        _breedFirst.value = null
+    }
+
+    /** Called when a cat is tapped while breeding is on: that cat becomes the partner. */
+    fun breedWith(second: CatEntity) {
+        val first = _breedFirst.value ?: return
+        if (first.id == second.id) {
+            _breedFirst.value = null
+            return
+        }
+        val profile = (profileState.value as? UiState.Success)?.data ?: return
+        val eggs = (eggsState.value as? UiState.Success)?.data ?: return
+        val usedSlots = eggs.map { it.slotIndex }.toSet()
+        val freeSlot = (0 until openBeds(profile)).firstOrNull { it !in usedSlots }
+        if (freeSlot == null) {
+            _statusBanner.value = "No free bed for the egg! Open an egg first."
+            _breedFirst.value = null
+            return
+        }
+        if (profile.whiskers < BREED_COST) {
+            _statusBanner.value = "Breeding costs $BREED_COST fish bones."
+            _breedFirst.value = null
+            return
+        }
+        _breedFirst.value = null
+        viewModelScope.launch {
+            repository.breedCats(currentUserId, first.id, second.id, freeSlot, BREED_COST)
+                .onSuccess { tonic ->
+                    audioEngine.playRewardChime()
+                    _statusBanner.value = if (tonic) "A tonic-boosted egg is in a bed!" else "A new egg is in a bed!"
+                }
+                .onFailure { _statusBanner.value = it.message ?: "Breeding failed" }
+        }
+    }
+
+    // ---------------------------------------------------------------- shop
+
+    private fun freeBed(profile: PlayerProfile): Int? {
+        val eggs = (eggsState.value as? UiState.Success)?.data ?: return null
+        val used = eggs.map { it.slotIndex }.toSet()
+        return (0 until openBeds(profile)).firstOrNull { it !in used }
+    }
+
+    /** kind: "fish", "rare" or "epic". */
+    fun buyEgg(kind: String) {
+        val profile = (profileState.value as? UiState.Success)?.data ?: return
+        val slot = freeBed(profile)
+        if (slot == null) {
+            _statusBanner.value = "No free bed! Open an egg first."
+            return
+        }
+        val (price, premium, floor) = when (kind) {
+            "rare" -> Triple(EGG_PRICE_RARE_YARN, true, com.example.game.MutationRarity.RARE)
+            "epic" -> Triple(EGG_PRICE_EPIC_YARN, true, com.example.game.MutationRarity.EPIC)
+            else -> Triple(EGG_PRICE_FISH, false, null)
+        }
+        viewModelScope.launch {
+            repository.buyEgg(currentUserId, slot, price, premium, floor)
+                .onSuccess {
+                    audioEngine.playRewardChime()
+                    _statusBanner.value = "Egg bought! It is waiting in a bed."
+                }
+                .onFailure { _statusBanner.value = it.message ?: "Could not buy that" }
+        }
+    }
+
+    fun buyTonic() {
+        viewModelScope.launch {
+            repository.buyTonic(TONIC_PRICE_YARN)
+                .onSuccess {
+                    audioEngine.playRewardChime()
+                    _statusBanner.value = "Mutation tonic bought: your next breeding is far likelier to mutate."
+                }
+                .onFailure { _statusBanner.value = it.message ?: "Could not buy that" }
         }
     }
 
@@ -340,7 +436,7 @@ class GameViewModel(
                 .onSuccess { spent ->
                     if (spent > 0L) {
                         audioEngine.playRewardChime()
-                        _statusBanner.value = "Bought for $spent fish!"
+                        _statusBanner.value = "Room bought!"
                     } else {
                         audioEngine.playMeowChirp()
                     }
@@ -359,14 +455,14 @@ class GameViewModel(
     fun storeCat(cat: CatEntity) {
         val cats = (catsState.value as? UiState.Success)?.data ?: return
         if (cats.count { it.stored } >= Progression.CARRIER_CAPACITY) {
-            _statusBanner.value = "The carrier is full (${Progression.CARRIER_CAPACITY})!"
+            _statusBanner.value = "Storage is full (${Progression.CARRIER_CAPACITY} cats)!"
             return
         }
         viewModelScope.launch {
             repository.setCatStored(cat.id, true)
                 .onSuccess {
                     audioEngine.playMeowChirp()
-                    _statusBanner.value = "Tucked into the carrier."
+                    _statusBanner.value = "Stored safely."
                 }
                 .onFailure { _statusBanner.value = it.message ?: "Could not store the cat" }
         }

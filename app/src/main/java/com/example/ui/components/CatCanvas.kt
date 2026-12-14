@@ -101,9 +101,15 @@ fun CatSprite(
     showHalo: Boolean = true,
     showShadow: Boolean = true,
     pose: CatPose? = null,
+    /** Species of the head and tail for hybrid cats (null = same as [speciesId]). */
+    headId: String? = null,
+    tailId: String? = null,
 ) {
     val def = remember(speciesId) { CatCatalog.getCat(speciesId) }
-    val look = remember(def) { lookOf(def) }
+    val look = remember(def, headId, tailId) {
+        if ((headId == null || headId == speciesId) && (tailId == null || tailId == speciesId)) lookOf(def)
+        else lookOfParts(headId ?: speciesId, speciesId, tailId ?: speciesId)
+    }
     val rarity = def.rarity
     val tongue = remember(speciesId) { (speciesId.hashCode() and 0x7fffffff) % 3 == 0 }
 
@@ -147,7 +153,7 @@ fun CatSprite(
                 val lift = if (held) 0.55f else 1f
                 drawOval(
                     color = InkBlack.copy(alpha = (if (silhouette) 0.10f else 0.26f) * lift),
-                    topLeft = Offset(ox - 62f * s * lift, oy + 29f * s + (if (held) 10f * s else 0f)),
+                    topLeft = Offset(ox - 62f * s * lift, oy + 33f * s + (if (held) 10f * s else 0f)),
                     size = Size(124f * s * lift, 13f * s * lift),
                 )
             }

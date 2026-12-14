@@ -4,8 +4,12 @@ data class PlayerProfile(
     val id: String = "",
     val userId: String = "",
     val displayName: String = "Cat Keeper",
+    /** Fish bones: the everyday currency. (Saved as "whiskers" so old saves keep working.) */
     val whiskers: Long = 150L,
+    /** Yarn: the premium currency. */
     val yarn: Long = 3L,
+    /** Mutation tonics bought in the shop: each one makes the next breeding much likelier to mutate. */
+    val tonics: Int = 0,
     val nestCapacity: Int = 25,
     val totalHatched: Int = 0,
     val totalSacrificed: Int = 0,
@@ -20,11 +24,19 @@ data class PlayerProfile(
     val unlockedRooms: List<String> = emptyList(),
 )
 
-/** A cat living in the nest. Its look comes entirely from its species. */
+/**
+ * A cat living in the nest. It is built from three parts (head, body, tail). Each part comes from
+ * a cat species, so a cat can be a hybrid. [speciesId] is the body species (kept for old saves and
+ * for anything that only needs "the" species). The part ids are empty on saves from before breeding.
+ */
 data class CatEntity(
     val id: String = "",
     val userId: String = "",
     val speciesId: String = "sir_biscuit",
+    val headId: String = "",
+    val tailId: String = "",
+    /** True when one of the parts came from a mutation (a set neither parent belonged to). */
+    val mutant: Boolean = false,
     val generation: Int = 1,
     val pinned: Boolean = false,
     /** Where the cat stands on the floor: 0..1 across, 0..1 from the back wall to the front. */
@@ -32,7 +44,14 @@ data class CatEntity(
     val posY: Double = 0.5,
     /** Sleeping in the cat carrier instead of walking around the room. */
     val stored: Boolean = false,
-)
+) {
+    val headPart: String get() = headId.ifEmpty { speciesId }
+    val bodyPart: String get() = speciesId
+    val tailPart: String get() = tailId.ifEmpty { speciesId }
+
+    /** A "complete" cat: head, body and tail all come from the same species. */
+    val isPure: Boolean get() = headPart == bodyPart && bodyPart == tailPart
+}
 
 /** An egg laid in the nest. It never opens by itself: the player has to tap it. */
 data class EggEntity(
@@ -40,10 +59,16 @@ data class EggEntity(
     val userId: String = "",
     val slotIndex: Int = 0,
     val speciesId: String = "sir_biscuit",
+    val headId: String = "",
+    val tailId: String = "",
+    val mutant: Boolean = false,
     val durationSeconds: Long = 5L,
     val readyAtEpochMs: Long = 0L,
     val soupBoosted: Boolean = false,
-)
+) {
+    val headPart: String get() = headId.ifEmpty { speciesId }
+    val tailPart: String get() = tailId.ifEmpty { speciesId }
+}
 
 sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>

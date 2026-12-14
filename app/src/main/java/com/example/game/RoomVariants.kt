@@ -26,24 +26,28 @@ data class SeasonWindow(
 data class RoomVariant(
     val id: String,
     val name: String,
-    /** Fish price. 0 for the free room and for seasonal rooms. */
+    /** Price. 0 for the free room and for seasonal rooms. Fish bones, or yarn when [premium]. */
     val cost: Long,
     val blurb: String,
     /** Seasonal rooms unlock by playing while the season is on, and then stay yours. */
     val season: SeasonWindow? = null,
+    /** Costs yarn (the premium currency) instead of fish bones. */
+    val premium: Boolean = false,
 )
 
 /** The same room painted in different colours. Backgrounds live in res/drawable-nodpi/room_<id>.jpg. */
 object RoomVariants {
-    const val DEFAULT_ID = "purple"
+    const val DEFAULT_ID = "attic"
 
     val all: List<RoomVariant> = listOf(
-        RoomVariant("purple", "Lavender Lounge", 0L, "The original cosy wreck."),
+        RoomVariant("attic", "Lavender Attic", 0L, "The original cosy wreck."),
         RoomVariant("sage", "Sage Nook", 150L, "Soft greens and warm wood."),
         RoomVariant("peach", "Peach Parlour", 150L, "Sunny and sweet."),
+        RoomVariant("cafe", "Cat Cafe", 400L, "Tatami mats, paper lanterns and a slow ceiling fan."),
         RoomVariant("ocean", "Ocean Den", 300L, "Cool blue and calm."),
         RoomVariant("sunset", "Sunset Loft", 300L, "Burnt orange evenings."),
         RoomVariant("night", "Midnight Lair", 500L, "For cats that own the night."),
+        RoomVariant("neon", "Meow Arcade", 12L, "Glowing neon, arcade cabinets and a flickering sign.", premium = true),
         RoomVariant("winter", "Frosty Flat", 0L, "Icy walls and drifting snow.",
             SeasonWindow("Winter (Dec - Feb)", 12, 1, 2, 28, "snow")),
         RoomVariant("spring", "Blossom Room", 0L, "Pink walls and floating petals.",

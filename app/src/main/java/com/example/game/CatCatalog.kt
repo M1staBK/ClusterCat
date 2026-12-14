@@ -348,7 +348,50 @@ object CatGenetics {
         val speciesId: String,
         val rarity: MutationRarity,
         val durationSeconds: Long,
+        /** Species the head and tail come from. Equal to [speciesId] for a plain pure egg. */
+        val headId: String = speciesId,
+        val tailId: String = speciesId,
+        val mutant: Boolean = false,
     )
+
+    /** Chance that each of the 3 parts mutates when two cats breed. */
+    const val BASE_MUTATION_CHANCE = 0.08
+    const val TONIC_MUTATION_CHANCE = 0.40
+
+    /**
+     * Breeds two cats. Each part (head, body, tail) is taken from one of the two parents at random.
+     * With a small chance a part mutates instead: it comes from a set neither parent has any part
+     * from, so it adds something new to the mix.
+     */
+    fun breedOffspring(a: CatEntity, b: CatEntity, mutationChance: Double): BredEgg {
+        val parentSpecies = listOf(a.headPart, a.bodyPart, a.tailPart, b.headPart, b.bodyPart, b.tailPart)
+        val parentSets = parentSpecies.mapNotNull { CatCatalog.findCat(it)?.setId }.toSet()
+        val outsiders = CatCatalog.cats.filter { it.setId !in parentSets }
+        var mutated = false
+
+        fun pick(fromA: String, fromB: String): String {
+            if (outsiders.isNotEmpty() && Random.nextDouble() < mutationChance) {
+                mutated = true
+                return weightedPick(outsiders) { it.rarity.weight.toDouble() }.id
+            }
+            return if (Random.nextBoolean()) fromA else fromB
+        }
+
+        val head = pick(a.headPart, b.headPart)
+        val body = pick(a.bodyPart, b.bodyPart)
+        val tail = pick(a.tailPart, b.tailPart)
+        val best = listOf(head, body, tail)
+            .mapNotNull { CatCatalog.findCat(it)?.rarity }
+            .maxByOrNull { it.rank } ?: MutationRarity.COMMON
+        return BredEgg(
+            speciesId = body,
+            rarity = best,
+            durationSeconds = best.hatchSeconds + 6L,
+            headId = head,
+            tailId = tail,
+            mutant = mutated,
+        )
+    }
 
     private fun <T> weightedPick(items: List<T>, weight: (T) -> Double): T {
         val total = items.sumOf(weight)

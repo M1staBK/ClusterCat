@@ -136,11 +136,11 @@ internal fun Pen.drawFace(
             circle(ex, ey + 0.6f, 2.4f, Color(0xFF1B1418), ol = false)
             circle(ex - 0.8f, ey - 0.6f, 0.9f, Color.White, ol = false)
         } else {
-            oval(ex, ey, 4.0f, 5.4f, Color(0xFF1B1418), ol = false)
-            // coloured lower rim keeps each cat's eye colour
-            oval(ex, ey + 2.8f, 2.8f, 1.6f, coat.eye.copy(alpha = 0.9f), ol = false)
-            circle(ex - dir * 1.0f, ey - 1.9f, 1.5f, Color.White, ol = false)
-            circle(ex + dir * 1.3f, ey + 0.9f, 0.7f, Color.White, ol = false)
+            // big storybook eyes: coloured iris, dark pupil, two sparkles
+            oval(ex, ey, 5.9f, 6.7f, coat.eye, ol = true, w = 1.0f)
+            oval(ex + dir * 0.3f, ey + 0.4f, 3.3f, 4.8f, Color(0xFF16101A), ol = false)
+            circle(ex - dir * 1.5f, ey - 2.4f, 1.8f, Color.White, ol = false)
+            circle(ex + dir * 1.6f, ey + 2.0f, 0.85f, Color.White, ol = false)
             if (headKind == "sleepy") {
                 val lid = path {
                     m(ex - 6f, ey - 8f); l(ex + 6f, ey - 8f); l(ex + 6f, ey - 0.4f)

@@ -76,14 +76,14 @@ private fun Pen.drawLegs(coat: CoatLook, anim: CatAnim, far: Boolean) {
     val lift: FloatArray
     val len: Float
     if (anim.held) {
-        len = 24f
+        len = 28f
         val sw = sin(tt * 7f) * 12f
         ang = if (far) floatArrayOf(-sw * 0.6f + 6f, sw * 0.6f - 4f) else floatArrayOf(sw, -sw)
         lift = floatArrayOf(0f, 0f)
         legPair(c, sx, ang, lift, len)
         return
     }
-    len = 17f
+    len = 22f
     if (anim.moving) {
         val a = 2f * PI.toFloat() * anim.phase
         // diagonal trot: near-front + far-rear together, far-front + near-rear together
@@ -309,7 +309,7 @@ internal fun DrawScope.drawCatSide(
                 rotate(degrees = tailSwing, pivot = pt(-50f, 0f)) {
                     translate((-50f - 16f) * s, (0f - 24f) * s) {
                         scale(scaleX = -0.74f, scaleY = 0.74f, pivot = pt(16f, 24f)) {
-                            drawTail(look.tailKind, look.tailPrimary, look.tailAccent, coat)
+                            drawTail(look.tailKind, look.tailPrimary, look.tailAccent, look.tailCoat)
                         }
                     }
                 }
@@ -332,18 +332,18 @@ internal fun DrawScope.drawCatSide(
                 drawSideCollar(look.bodyKind, look.bodyPrimary, look.bodyAccent)
 
                 // head: same art as the portraits, scaled down and set on the shoulders
-                val hs = 0.8f
+                val hs = 0.92f
                 val headDy = when {
-                    anim.sleeping -> 14f
-                    anim.rest -> 10f
-                    anim.held -> 6f
-                    else -> 7f
+                    anim.sleeping -> 12f
+                    anim.rest -> 8f
+                    anim.held -> 3f
+                    else -> 4f
                 }
-                val headDx = if (anim.sleeping) 36f else 36f
+                val headDx = 37f
                 val headTilt = if (anim.sleeping) 10f else if (anim.held) -4f else sin(t * 1.3f) * 1.5f
                 val hp = Pen(this@drawCatSide, ox + headDx * s, oy + headDy * s, s * hs, sil, 1.9f / hs)
                 rotate(degrees = headTilt, pivot = hp.pt(0f, -6f)) {
-                    hp.drawHead(look, if (anim.sleeping) 1f else anim.blink, anim.tongue || anim.held, anim.held, anim.time)
+                    hp.drawHead(look.forHead(), if (anim.sleeping) 1f else anim.blink, anim.tongue || anim.held, anim.held, anim.time)
                 }
                 if (anim.sleeping && sil == null) {
                     for (k in 0 until 3) {

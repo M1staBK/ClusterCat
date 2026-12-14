@@ -2,7 +2,6 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -22,19 +21,20 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LocalFireDepartment
-import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -51,8 +51,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -66,16 +67,14 @@ import com.example.game.PlayerProfile
 import com.example.game.Progression
 import com.example.game.UiState
 import com.example.ui.components.CarrierIcon
-import com.example.ui.components.CatFaceIcon
 import com.example.ui.components.CatSprite
-import com.example.ui.components.CurrencyPill
-import com.example.ui.components.EqualizerBars
 import com.example.ui.components.SketchyCard
 import com.example.ui.components.SketchyCloseButton
 import com.example.ui.components.VoidHoleSprite
 import com.example.ui.components.WhiskerFeatherIcon
 import com.example.ui.components.YarnIcon
 import com.example.ui.theme.GoldCompleted
+import com.example.ui.theme.HudPillDark
 import com.example.ui.theme.InkBlack
 import com.example.ui.theme.InkCharcoal
 import com.example.ui.theme.MintProgressFill
@@ -84,11 +83,17 @@ import com.example.ui.theme.MintRibbonInactive
 import com.example.ui.theme.ParchmentCream
 import com.example.ui.theme.ParchmentWarm
 import com.example.ui.theme.RarityCursed
+import com.example.ui.theme.RarityEpic
 import com.example.ui.theme.VoidPurple
 import com.example.viewmodel.GameViewModel
 
-/** Size of the hot corner (top right) where a dragged cat is dropped into the carrier. */
-private const val CARRIER_ZONE_DP = 120
+/** "Head: Sir Biscuit / Body: ..." helpers shared with the storage sheet. */
+internal fun partsTitle(cat: CatEntity): String =
+    if (cat.isPure) CatCatalog.getCat(cat.bodyPart).name else "Hybrid ${CatCatalog.getCat(cat.bodyPart).name}"
+
+internal fun partsLine(cat: CatEntity): String =
+    "Head ${CatCatalog.getCat(cat.headPart).name} - Body ${CatCatalog.getCat(cat.bodyPart).name} - Tail ${CatCatalog.getCat(cat.tailPart).name}" +
+        if (cat.mutant) " (mutant)" else ""
 
 @Composable
 fun NestScreen(
@@ -103,14 +108,18 @@ fun NestScreen(
     val statusBanner by viewModel.statusBanner.collectAsStateWithLifecycle()
     val soupModeActive by viewModel.soupModeActive.collectAsStateWithLifecycle()
     val soupSelectedIds by viewModel.soupSelectedIds.collectAsStateWithLifecycle()
+    val breedFirst by viewModel.breedFirst.collectAsStateWithLifecycle()
     val musicEnabled by viewModel.audioEngine.musicEnabled.collectAsStateWithLifecycle()
+    val sfxEnabled by viewModel.audioEngine.sfxEnabled.collectAsStateWithLifecycle()
+    val nowPlaying by viewModel.audioEngine.nowPlaying.collectAsStateWithLifecycle()
 
     var showGrimoire by remember { mutableStateOf(false) }
-    var showRooms by remember { mutableStateOf(false) }
-    var showCarrier by remember { mutableStateOf(false) }
+    var showDen by remember { mutableStateOf(false) }
+    var showShop by remember { mutableStateOf(false) }
+    var showStorage by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
     var showDailyDialog by remember { mutableStateOf(false) }
     var inspectedCat by remember { mutableStateOf<CatEntity?>(null) }
-    var carrierHot by remember { mutableStateOf(false) }
 
     Box(
         modifier = Modifier
@@ -160,6 +169,7 @@ fun NestScreen(
                     val bedsOpen = Progression.bedsUnlocked(level)
                     val roomCats = allCats.filter { !it.stored }
                     val storedCats = allCats.filter { it.stored }
+                    val pureFound = profile.discoveredCatIds.size
 
                     // the whole screen is the room; everything else floats on top of it
                     RoomPlayfield(
@@ -170,14 +180,17 @@ fun NestScreen(
                         nowEpochMs = nowEpochMs,
                         nextLayAtMs = nextLayAtMs,
                         soupSelectedIds = soupSelectedIds,
-                        carrierZoneDp = CARRIER_ZONE_DP,
-                        onCarrierHot = { carrierHot = it },
+                        breedFirstId = breedFirst?.id,
+                        storedCount = storedCats.size,
+                        onCrateTap = { showStorage = true },
                         onCatTap = { cat ->
-                            if (soupModeActive) {
-                                viewModel.toggleSoupCandidate(cat)
-                            } else {
-                                viewModel.audioEngine.playMeowChirp()
-                                inspectedCat = cat
+                            when {
+                                breedFirst != null -> viewModel.breedWith(cat)
+                                soupModeActive -> viewModel.toggleSoupCandidate(cat)
+                                else -> {
+                                    viewModel.audioEngine.playMeowChirp()
+                                    inspectedCat = cat
+                                }
                             }
                         },
                         onCatDrop = { cat, x, y -> viewModel.moveCat(cat, x, y) },
@@ -213,39 +226,65 @@ fun NestScreen(
                     RoomHud(
                         profile = profile,
                         catCount = roomCats.size,
+                        found = pureFound,
+                        total = CatCatalog.cats.size,
                         level = level,
                         levelProgress = Progression.progress(profile),
-                        carrierCount = storedCats.size,
-                        carrierHot = carrierHot,
-                        musicEnabled = musicEnabled,
                         dailyAvailable = dailyAvailable,
                         soupModeActive = soupModeActive,
-                        onToggleMusic = { viewModel.audioEngine.setMusicEnabled(!musicEnabled) },
+                        onOpenShop = { showShop = true },
                         onOpenDaily = { showDailyDialog = true },
+                        onOpenSettings = { showSettings = true },
                         onOpenGrimoire = { showGrimoire = true },
-                        onOpenRooms = {
+                        onOpenDen = {
                             viewModel.refreshSeasonRooms()
-                            showRooms = true
+                            showDen = true
                         },
-                        onToggleSoup = { viewModel.toggleSoupMode() },
-                        onOpenCarrier = { showCarrier = true },
+                        onToggleSoup = {
+                            viewModel.cancelBreeding()
+                            viewModel.toggleSoupMode()
+                        },
                     )
 
-                    // banners float under the top-centre of the screen
+                    // banners float under the HUD
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .statusBarsPadding()
-                            .padding(top = 6.dp),
+                            .padding(top = 176.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        AnimatedVisibility(visible = soupModeActive || statusBanner != null) {
+                        AnimatedVisibility(visible = soupModeActive || breedFirst != null || statusBanner != null) {
                             if (soupModeActive) {
                                 SoupModeBanner(
                                     selectedCount = soupSelectedIds.size,
                                     onBrew = { viewModel.brewHairballSoup() },
                                     onCancel = { viewModel.toggleSoupMode() },
                                 )
+                            } else if (breedFirst != null) {
+                                Surface(
+                                    modifier = Modifier.widthIn(max = 380.dp),
+                                    color = RarityEpic,
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(2.dp, InkBlack),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Text(
+                                            text = "Tap a partner for ${CatCatalog.getCat(breedFirst!!.bodyPart).name} (${GameViewModel.BREED_COST} fish bones)",
+                                            style = MaterialTheme.typography.labelLarge.copy(color = Color.White, fontWeight = FontWeight.Bold),
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                        Button(
+                                            onClick = { viewModel.cancelBreeding() },
+                                            colors = ButtonDefaults.buttonColors(containerColor = ParchmentCream, contentColor = InkBlack),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                        ) { Text("Cancel") }
+                                    }
+                                }
                             } else if (statusBanner != null) {
                                 Surface(
                                     modifier = Modifier
@@ -282,6 +321,10 @@ fun NestScreen(
                                     viewModel.storeCat(liveCat)
                                     inspectedCat = null
                                 },
+                                onBreed = {
+                                    viewModel.startBreeding(liveCat)
+                                    inspectedCat = null
+                                },
                                 onDismiss = { inspectedCat = null },
                             )
                         }
@@ -294,21 +337,49 @@ fun NestScreen(
                         )
                     }
 
-                    if (showRooms) {
-                        RoomsSheet(
+                    if (showDen) {
+                        DenSheet(
                             profile = profile,
-                            onSelect = { viewModel.selectRoom(it) },
-                            onDismiss = { showRooms = false },
+                            onSelect = {
+                                viewModel.selectRoom(it)
+                                showDen = false
+                            },
+                            onOpenShop = {
+                                showDen = false
+                                showShop = true
+                            },
+                            onDismiss = { showDen = false },
                         )
                     }
 
-                    if (showCarrier) {
-                        CarrierSheet(
+                    if (showShop) {
+                        ShopSheet(
+                            profile = profile,
+                            onBuyEgg = { viewModel.buyEgg(it) },
+                            onBuyTonic = { viewModel.buyTonic() },
+                            onBuyRoom = { viewModel.selectRoom(it) },
+                            onDismiss = { showShop = false },
+                        )
+                    }
+
+                    if (showStorage) {
+                        StorageSheet(
                             storedCats = storedCats,
                             roomCount = roomCats.size,
                             roomCapacity = profile.nestCapacity,
                             onRelease = { viewModel.releaseCat(it) },
-                            onDismiss = { showCarrier = false },
+                            onDismiss = { showStorage = false },
+                        )
+                    }
+
+                    if (showSettings) {
+                        SettingsDialog(
+                            musicEnabled = musicEnabled,
+                            sfxEnabled = sfxEnabled,
+                            nowPlaying = nowPlaying,
+                            onToggleMusic = { viewModel.audioEngine.setMusicEnabled(!musicEnabled) },
+                            onToggleSfx = { viewModel.audioEngine.setSfxEnabled(!sfxEnabled) },
+                            onDismiss = { showSettings = false },
                         )
                     }
 
@@ -339,41 +410,43 @@ fun NestScreen(
     }
 }
 
-/** One small square button in the top-left row (icon + tiny label). */
+// ------------------------------------------------------------------------ HUD
+
 @Composable
-private fun HudTile(
-    label: String,
-    containerColor: Color,
+private fun DarkPill(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(50),
+        color = HudPillDark.copy(alpha = 0.92f),
+        border = BorderStroke(2.dp, Color(0xFF5B534A)),
+    ) { content() }
+}
+
+@Composable
+private fun RoundHudButton(
+    icon: ImageVector,
+    description: String,
+    color: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     badge: Boolean = false,
-    icon: @Composable () -> Unit,
 ) {
     Box(modifier = modifier) {
         Surface(
             onClick = onClick,
-            modifier = Modifier.size(width = 52.dp, height = 54.dp),
-            shape = RoundedCornerShape(14.dp),
-            color = containerColor,
+            modifier = Modifier.size(46.dp),
+            shape = CircleShape,
+            color = color,
             border = BorderStroke(2.5.dp, InkBlack),
         ) {
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Box(modifier = Modifier.size(24.dp), contentAlignment = Alignment.Center) { icon() }
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall.copy(color = InkBlack, fontSize = 9.sp, fontWeight = FontWeight.Bold),
-                    maxLines = 1,
-                )
+            Box(contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = description, tint = InkBlack, modifier = Modifier.size(24.dp))
             }
         }
         if (badge) {
             Box(
                 modifier = Modifier
-                    .size(12.dp)
+                    .size(13.dp)
                     .align(Alignment.TopEnd)
                     .clip(CircleShape)
                     .background(RarityCursed)
@@ -383,166 +456,149 @@ private fun HudTile(
     }
 }
 
+@Composable
+private fun WideHudButton(
+    label: String,
+    icon: ImageVector,
+    active: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier.height(44.dp),
+        shape = RoundedCornerShape(14.dp),
+        color = if (active) VoidPurple else HudPillDark.copy(alpha = 0.92f),
+        border = BorderStroke(2.dp, if (active) MintRibbonInactive else Color(0xFF5B534A)),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(icon, contentDescription = null, tint = ParchmentCream, modifier = Modifier.size(20.dp))
+            Text(
+                "  $label",
+                style = MaterialTheme.typography.labelLarge.copy(color = ParchmentCream, fontWeight = FontWeight.Bold, fontSize = 12.sp),
+                maxLines = 1,
+            )
+        }
+    }
+}
+
 /**
- * Everything that used to live at the bottom is up here now: counter, level and the buttons on
- * the left, currencies and the cat carrier on the right.
+ * Portrait HUD: money and round buttons on top, counters and level under that, and the three big
+ * buttons (Grimoire, The Den, Soup) below. The middle of the top stays free for the ceiling fan.
  */
 @Composable
 private fun RoomHud(
     profile: PlayerProfile,
     catCount: Int,
+    found: Int,
+    total: Int,
     level: Int,
     levelProgress: Float,
-    carrierCount: Int,
-    carrierHot: Boolean,
-    musicEnabled: Boolean,
     dailyAvailable: Boolean,
     soupModeActive: Boolean,
-    onToggleMusic: () -> Unit,
+    onOpenShop: () -> Unit,
     onOpenDaily: () -> Unit,
+    onOpenSettings: () -> Unit,
     onOpenGrimoire: () -> Unit,
-    onOpenRooms: () -> Unit,
+    onOpenDen: () -> Unit,
     onToggleSoup: () -> Unit,
-    onOpenCarrier: () -> Unit,
 ) {
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Column(
-            modifier = Modifier.align(Alignment.TopStart),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            // cat counter + level
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = ParchmentCream,
-                border = BorderStroke(2.5.dp, InkBlack),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CatFaceIcon(iconSize = 30.dp, tint = Color.White)
-                        Text(
-                            "$catCount/${profile.nestCapacity}",
-                            style = MaterialTheme.typography.titleMedium.copy(color = InkBlack, fontWeight = FontWeight.Bold, fontSize = 17.sp),
-                        )
-                    }
-                    Column(
-                        modifier = Modifier.width(66.dp),
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                DarkPill {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Text(
-                            "Level $level",
-                            style = MaterialTheme.typography.labelMedium.copy(color = InkBlack, fontWeight = FontWeight.Bold),
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(8.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(ParchmentWarm)
-                                .border(1.5.dp, InkBlack, RoundedCornerShape(50)),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(levelProgress.coerceIn(0.04f, 1f))
-                                    .height(8.dp)
-                                    .background(MintProgressFill)
-                            )
-                        }
+                        WhiskerFeatherIcon(iconSize = 22.dp)
+                        Text("%,d".format(profile.whiskers), style = MaterialTheme.typography.labelLarge.copy(color = Color.White, fontWeight = FontWeight.Bold))
+                    }
+                }
+                DarkPill {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        YarnIcon(iconSize = 22.dp)
+                        Text("%,d".format(profile.yarn), style = MaterialTheme.typography.labelLarge.copy(color = Color.White, fontWeight = FontWeight.Bold))
                     }
                 }
             }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                HudTile(
-                    label = "Music",
-                    containerColor = if (musicEnabled) MintRibbonInactive else ParchmentWarm,
-                    onClick = onToggleMusic,
-                    modifier = Modifier.testTag("music_toggle_button"),
-                ) { EqualizerBars(active = musicEnabled) }
-                HudTile(
-                    label = "Daily",
-                    containerColor = if (dailyAvailable) GoldCompleted else ParchmentWarm,
-                    onClick = onOpenDaily,
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                RoundHudButton(Icons.Default.ShoppingCart, "Shop", MintRibbonInactive, onOpenShop, Modifier.testTag("open_shop_button"))
+                RoundHudButton(
+                    Icons.Default.CardGiftcard, "Daily treats",
+                    if (dailyAvailable) GoldCompleted else MintRibbonInactive,
+                    onOpenDaily,
+                    Modifier.testTag("daily_rewards_button"),
                     badge = dailyAvailable,
-                    modifier = Modifier.testTag("daily_rewards_button"),
-                ) { Icon(Icons.Default.CardGiftcard, contentDescription = "Daily Treats", tint = InkBlack) }
-                HudTile(
-                    label = "Book",
-                    containerColor = MintRibbonInactive,
-                    onClick = onOpenGrimoire,
-                    modifier = Modifier.testTag("open_grimoire_button"),
-                ) { Icon(Icons.Default.Book, contentDescription = "Grimoire", tint = InkBlack) }
-                HudTile(
-                    label = "Rooms",
-                    containerColor = GoldCompleted,
-                    onClick = onOpenRooms,
-                    modifier = Modifier.testTag("open_room_button"),
-                ) { Icon(Icons.Default.Palette, contentDescription = "Rooms", tint = InkBlack) }
-                HudTile(
-                    label = "Soup",
-                    containerColor = if (soupModeActive) VoidPurple else ParchmentCream,
-                    onClick = onToggleSoup,
-                    modifier = Modifier.testTag("soup_mode_button"),
+                )
+                RoundHudButton(Icons.Default.Settings, "Settings", ParchmentCream, onOpenSettings, Modifier.testTag("settings_button"))
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            DarkPill(Modifier.weight(1.25f)) {
+                Text(
+                    "Cats: $catCount/${profile.nestCapacity}  |  Found: $found/$total",
+                    style = MaterialTheme.typography.labelMedium.copy(color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    maxLines = 1,
+                )
+            }
+            DarkPill(Modifier.weight(1f)) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Icon(
-                        Icons.Default.LocalFireDepartment,
-                        contentDescription = "Soup",
-                        tint = if (soupModeActive) ParchmentCream else InkBlack,
-                    )
+                    Text("Lv $level", style = MaterialTheme.typography.labelMedium.copy(color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp))
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(7.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(Color(0xFF3A3632)),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(levelProgress.coerceIn(0.04f, 1f))
+                                .height(7.dp)
+                                .background(MintProgressFill)
+                        )
+                    }
                 }
             }
         }
 
         Row(
-            modifier = Modifier.align(Alignment.TopEnd),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.Top,
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.End) {
-                CurrencyPill(
-                    valueText = "%,d".format(profile.whiskers),
-                    iconContent = { WhiskerFeatherIcon() },
-                )
-                CurrencyPill(
-                    valueText = "%,d".format(profile.yarn),
-                    iconContent = { YarnIcon() },
-                )
-            }
-
-            // the cat carrier: tap to open, or drop a dragged cat on it
-            val hotScale by animateFloatAsState(if (carrierHot) 1.18f else 1f, label = "carrierHot")
-            Box(modifier = Modifier.scale(hotScale)) {
-                Surface(
-                    onClick = onOpenCarrier,
-                    modifier = Modifier.size(64.dp).testTag("open_carrier_button"),
-                    shape = RoundedCornerShape(16.dp),
-                    color = if (carrierHot) GoldCompleted else ParchmentCream,
-                    border = BorderStroke(if (carrierHot) 4.dp else 2.5.dp, InkBlack),
-                ) {
-                    Box(contentAlignment = Alignment.Center) { CarrierIcon(iconSize = 46.dp) }
-                }
-                if (carrierCount > 0) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .size(22.dp)
-                            .clip(CircleShape)
-                            .background(MintRibbonActive)
-                            .border(1.5.dp, InkBlack, CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text("$carrierCount", style = MaterialTheme.typography.labelSmall.copy(color = InkBlack, fontWeight = FontWeight.Bold, fontSize = 10.sp))
-                    }
-                }
-            }
+            WideHudButton("GRIMOIRE", Icons.Default.Book, false, onOpenGrimoire, Modifier.weight(1f).testTag("open_grimoire_button"))
+            WideHudButton("THE DEN", Icons.Default.Home, false, onOpenDen, Modifier.weight(1f).testTag("open_room_button"))
+            WideHudButton("SOUP", Icons.Default.LocalFireDepartment, soupModeActive, onToggleSoup, Modifier.weight(1f).testTag("soup_mode_button"))
         }
     }
 }
@@ -596,17 +652,43 @@ private fun SoupModeBanner(
 }
 
 @Composable
+private fun PartChip(label: String, speciesId: String) {
+    val sp = CatCatalog.getCat(speciesId)
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = ParchmentWarm,
+        border = BorderStroke(1.5.dp, InkBlack),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(label, style = MaterialTheme.typography.labelSmall.copy(color = InkCharcoal, fontSize = 9.sp))
+            Text(sp.name, style = MaterialTheme.typography.labelMedium.copy(color = sp.rarity.color, fontWeight = FontWeight.Bold), maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun PartChips(cat: CatEntity) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        PartChip("HEAD", cat.headPart)
+        PartChip("BODY", cat.bodyPart)
+        PartChip("TAIL", cat.tailPart)
+    }
+}
+
+@Composable
 private fun CatInspectorDialog(
     cat: CatEntity,
     onTogglePin: () -> Unit,
     onSacrifice: () -> Unit,
     onStore: () -> Unit,
+    onBreed: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     BackHandler { onDismiss() }
-    val species = CatCatalog.getCat(cat.speciesId)
+    val species = CatCatalog.getCat(cat.bodyPart)
     val set = CatCatalog.getSet(species.setId)
-    val earnedWhiskers = species.rarity.whiskerReward
+    val topRarity = listOf(cat.headPart, cat.bodyPart, cat.tailPart).map { CatCatalog.getCat(it).rarity }.maxByOrNull { it.ordinal } ?: species.rarity
+    val earnedWhiskers = topRarity.whiskerReward
 
     Box(
         modifier = Modifier
@@ -635,10 +717,14 @@ private fun CatInspectorDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(species.name, style = MaterialTheme.typography.titleLarge.copy(color = InkBlack, fontWeight = FontWeight.Bold))
+                        Text(partsTitle(cat), style = MaterialTheme.typography.titleLarge.copy(color = InkBlack, fontWeight = FontWeight.Bold))
                         Text(
-                            "${set.name} • ${species.rarity.label}",
-                            style = MaterialTheme.typography.labelLarge.copy(color = species.rarity.color),
+                            when {
+                                cat.mutant -> "MUTANT hybrid"
+                                cat.isPure -> "${set.name} - ${species.rarity.label}"
+                                else -> "Hybrid cat"
+                            },
+                            style = MaterialTheme.typography.labelLarge.copy(color = if (cat.mutant) RarityEpic else topRarity.color),
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -656,7 +742,11 @@ private fun CatInspectorDialog(
                 CatSprite(
                     speciesId = cat.speciesId,
                     size = 130.dp,
+                    headId = cat.headPart,
+                    tailId = cat.tailPart,
                 )
+
+                PartChips(cat)
 
                 Text(
                     text = species.flavor,
@@ -667,6 +757,19 @@ private fun CatInspectorDialog(
                     text = "Hatched #${cat.generation}",
                     style = MaterialTheme.typography.labelSmall.copy(color = InkCharcoal),
                 )
+
+                Button(
+                    onClick = onBreed,
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("breed_cat_button"),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = RarityEpic, contentColor = Color.White),
+                    border = BorderStroke(2.dp, InkBlack),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Default.Favorite, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Text(text = "Breed (${GameViewModel.BREED_COST} fish bones)", fontWeight = FontWeight.Bold)
+                    }
+                }
 
                 Button(
                     onClick = onStore,
@@ -680,7 +783,7 @@ private fun CatInspectorDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         CarrierIcon(iconSize = 26.dp)
-                        Text(text = "Tuck into the carrier", fontWeight = FontWeight.Bold)
+                        Text(text = "Put in storage", fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -701,7 +804,7 @@ private fun CatInspectorDialog(
                     ) {
                         VoidHoleSprite(size = 28.dp)
                         Text(
-                            text = if (cat.pinned) "Favorited (Protected)" else "Yeet into The Void (+$earnedWhiskers fish)",
+                            text = if (cat.pinned) "Favorited (Protected)" else "Yeet into The Void (+$earnedWhiskers fish bones)",
                             fontWeight = FontWeight.Bold,
                         )
                     }
@@ -718,7 +821,7 @@ private fun HatchCelebrationDialog(
 ) {
     BackHandler { onDismiss() }
     val cat = outcome.cat
-    val species = CatCatalog.getCat(cat.speciesId)
+    val species = CatCatalog.getCat(cat.bodyPart)
     val set = CatCatalog.getSet(species.setId)
 
     Box(
@@ -743,28 +846,46 @@ private fun HatchCelebrationDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    text = if (outcome.isNewSpecies) "NEW CAT FOUND!" else "IT HATCHED!",
-                    style = MaterialTheme.typography.headlineMedium.copy(color = InkBlack, fontWeight = FontWeight.Bold),
+                    text = when {
+                        outcome.mutant -> "MUTATION!"
+                        outcome.isHybrid -> "HYBRID HATCHED!"
+                        outcome.isNewSpecies -> "NEW CAT FOUND!"
+                        else -> "IT HATCHED!"
+                    },
+                    style = MaterialTheme.typography.headlineMedium.copy(color = if (outcome.mutant) RarityEpic else InkBlack, fontWeight = FontWeight.Bold),
+                    textAlign = TextAlign.Center,
                 )
                 Text(
-                    text = "${species.name} (${species.rarity.label})",
+                    text = if (cat.isPure) "${species.name} (${species.rarity.label})" else partsTitle(cat),
                     style = MaterialTheme.typography.titleMedium.copy(color = InkCharcoal),
                 )
 
                 CatSprite(
                     speciesId = cat.speciesId,
                     size = 140.dp,
+                    headId = cat.headPart,
+                    tailId = cat.tailPart,
                 )
 
-                Text(
-                    text = "${set.name} set",
-                    style = MaterialTheme.typography.labelLarge.copy(color = InkCharcoal, fontWeight = FontWeight.Bold),
-                )
-                Text(
-                    text = species.flavor,
-                    style = MaterialTheme.typography.bodyMedium.copy(color = InkCharcoal),
-                    textAlign = TextAlign.Center,
-                )
+                PartChips(cat)
+
+                if (cat.isPure) {
+                    Text(
+                        text = "${set.name} set",
+                        style = MaterialTheme.typography.labelLarge.copy(color = InkCharcoal, fontWeight = FontWeight.Bold),
+                    )
+                    Text(
+                        text = species.flavor,
+                        style = MaterialTheme.typography.bodyMedium.copy(color = InkCharcoal),
+                        textAlign = TextAlign.Center,
+                    )
+                } else {
+                    Text(
+                        text = "Only a cat with the same head, body and tail counts for your Grimoire. Keep breeding to complete a set!",
+                        style = MaterialTheme.typography.bodyMedium.copy(color = InkCharcoal),
+                        textAlign = TextAlign.Center,
+                    )
+                }
 
                 if (outcome.isNewSpecies) {
                     Surface(

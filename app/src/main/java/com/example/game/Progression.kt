@@ -10,8 +10,8 @@ object Progression {
     /** Account level needed for each of the four beds (the first is free from the start). */
     val bedUnlockLevels: IntArray = intArrayOf(1, 2, 4, 7)
 
-    /** How many cats the carrier can hold. */
-    const val CARRIER_CAPACITY = 25
+    /** How many cats the storage crate can hold. */
+    const val CARRIER_CAPACITY = 5
 
     fun xp(p: PlayerProfile): Int = p.totalHatched + 2 * p.discoveredCatIds.size
 

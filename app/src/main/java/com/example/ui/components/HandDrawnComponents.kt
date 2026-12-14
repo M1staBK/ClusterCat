@@ -169,109 +169,24 @@ fun CurrencyPill(
 @Composable
 fun WhiskerFeatherIcon(modifier: Modifier = Modifier, iconSize: Dp = 22.dp) = FishIcon(modifier, iconSize)
 
-/** A little hand-drawn fish: round belly, forked tail, fin, gill line, stripes and a shiny eye. */
+/** Fish bone: the everyday currency, drawn from the game's own art. */
 @Composable
 fun FishIcon(modifier: Modifier = Modifier, iconSize: Dp = 22.dp) {
-    Canvas(modifier = modifier.size(iconSize)) {
-        val w = size.width
-        val h = size.height
-        val ink = (w * 0.075f).coerceAtLeast(1.6f)
-        val body = Path().apply {
-            moveTo(w * 0.06f, h * 0.50f)
-            cubicTo(w * 0.16f, h * 0.18f, w * 0.52f, h * 0.14f, w * 0.70f, h * 0.44f)
-            cubicTo(w * 0.52f, h * 0.84f, w * 0.16f, h * 0.82f, w * 0.06f, h * 0.50f)
-            close()
-        }
-        val tail = Path().apply {
-            moveTo(w * 0.64f, h * 0.46f)
-            lineTo(w * 0.95f, h * 0.20f)
-            quadraticTo(w * 0.86f, h * 0.46f, w * 0.95f, h * 0.76f)
-            lineTo(w * 0.64f, h * 0.50f)
-            close()
-        }
-        val fin = Path().apply {
-            moveTo(w * 0.34f, h * 0.20f)
-            quadraticTo(w * 0.46f, h * 0.02f, w * 0.56f, h * 0.24f)
-            close()
-        }
-        val orange = Color(0xFFFF9F43)
-        val orangeDark = Color(0xFFE8731F)
-        val belly = Color(0xFFFFE2B8)
-        drawPath(tail, orange)
-        drawPath(tail, InkBlack, style = Stroke(width = ink, cap = StrokeCap.Round, join = StrokeJoin.Round))
-        drawPath(fin, orangeDark)
-        drawPath(fin, InkBlack, style = Stroke(width = ink, cap = StrokeCap.Round, join = StrokeJoin.Round))
-        drawPath(body, orange)
-        clipPath(body) {
-            drawOval(belly, Offset(w * 0.0f, h * 0.52f), Size(w * 0.8f, h * 0.4f))
-            for (k in 0..2) {
-                val x = w * (0.36f + k * 0.11f)
-                drawLine(orangeDark, Offset(x, h * 0.22f), Offset(x - w * 0.03f, h * 0.5f), strokeWidth = w * 0.05f, cap = StrokeCap.Round)
-            }
-            drawOval(Color.White.copy(alpha = 0.4f), Offset(w * 0.16f, h * 0.26f), Size(w * 0.26f, h * 0.09f))
-        }
-        drawPath(body, InkBlack, style = Stroke(width = ink, cap = StrokeCap.Round, join = StrokeJoin.Round))
-        // gill + eye
-        val gill = Path().apply {
-            moveTo(w * 0.27f, h * 0.30f)
-            quadraticTo(w * 0.33f, h * 0.5f, w * 0.27f, h * 0.70f)
-        }
-        drawPath(gill, InkBlack, style = Stroke(width = ink * 0.8f, cap = StrokeCap.Round))
-        drawCircle(Color.White, w * 0.065f, Offset(w * 0.17f, h * 0.44f))
-        drawCircle(InkBlack, w * 0.034f, Offset(w * 0.165f, h * 0.445f))
-    }
+    androidx.compose.foundation.Image(
+        painter = androidx.compose.ui.res.painterResource(com.example.R.drawable.ic_fishbone),
+        contentDescription = "Fish bones",
+        modifier = modifier.size(iconSize),
+    )
 }
 
-/** A fat ball of yarn: shaded wool, criss-cross strands, a bright highlight and a curly loose end. */
+/** Yarn: the premium currency, drawn from the game's own art. */
 @Composable
 fun YarnIcon(modifier: Modifier = Modifier, iconSize: Dp = 22.dp) {
-    Canvas(modifier = modifier.size(iconSize)) {
-        val w = size.width
-        val h = size.height
-        val ink = (w * 0.07f).coerceAtLeast(1.6f)
-        val c = Offset(w * 0.45f, h * 0.47f)
-        val r = w * 0.37f
-        val ball = Path().apply { addOval(Rect(c.x - r, c.y - r, c.x + r, c.y + r)) }
-
-        // loose strand: leaves the ball bottom-right, makes a little loop and curls up
-        val strand = Path().apply {
-            moveTo(c.x + r * 0.5f, c.y + r * 0.85f)
-            cubicTo(w * 0.72f, h * 1.02f, w * 1.0f, h * 0.98f, w * 0.96f, h * 0.76f)
-            cubicTo(w * 0.93f, h * 0.62f, w * 0.78f, h * 0.68f, w * 0.84f, h * 0.78f)
-        }
-        drawPath(strand, InkBlack, style = Stroke(width = w * 0.15f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-        drawPath(strand, YarnPink, style = Stroke(width = w * 0.075f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(YarnPink.copy(red = 1f, green = 0.72f, blue = 0.78f), YarnPink, YarnPinkDark),
-                center = Offset(c.x - r * 0.35f, c.y - r * 0.4f),
-                radius = r * 1.5f,
-            ),
-            radius = r,
-            center = c,
-        )
-        clipPath(ball) {
-            // wound strands at different angles so it reads as a wrapped ball
-            val ang = floatArrayOf(-62f, -28f, 8f, 44f, 80f)
-            for ((i, deg) in ang.withIndex()) {
-                val rad = deg * 0.0174533f
-                val dx = kotlin.math.cos(rad); val dy = kotlin.math.sin(rad)
-                val off = (i - 2) * r * 0.30f
-                val nx = -dy; val ny = dx
-                val p0 = Offset(c.x - dx * r * 1.2f + nx * off, c.y - dy * r * 1.2f + ny * off)
-                val p1 = Offset(c.x + dx * r * 1.2f + nx * off, c.y + dy * r * 1.2f + ny * off)
-                val mid = Offset(c.x + nx * (off + r * 0.34f), c.y + ny * (off + r * 0.34f))
-                val line = Path().apply { moveTo(p0.x, p0.y); quadraticTo(mid.x, mid.y, p1.x, p1.y) }
-                drawPath(line, YarnPinkDark, style = Stroke(width = w * 0.06f, cap = StrokeCap.Round))
-                drawPath(line, Color.White.copy(alpha = 0.18f), style = Stroke(width = w * 0.02f, cap = StrokeCap.Round))
-            }
-            // underside shade
-            drawOval(InkBlack.copy(alpha = 0.16f), Offset(c.x - r, c.y + r * 0.45f), Size(r * 2f, r * 1.2f))
-            drawOval(Color.White.copy(alpha = 0.6f), Offset(c.x - r * 0.62f, c.y - r * 0.7f), Size(r * 0.42f, r * 0.26f))
-        }
-        drawCircle(InkBlack, r, c, style = Stroke(width = ink))
-    }
+    androidx.compose.foundation.Image(
+        painter = androidx.compose.ui.res.painterResource(com.example.R.drawable.ic_yarn),
+        contentDescription = "Yarn",
+        modifier = modifier.size(iconSize),
+    )
 }
 
 /** Little cat head, used for the cat counter. */

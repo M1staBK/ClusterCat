@@ -6,7 +6,9 @@ import com.example.game.CatCatalog
 import com.example.game.CatEntity
 import com.example.game.CatGenetics
 import com.example.game.EggEntity
+import com.example.game.MutationRarity
 import com.example.game.PlayerProfile
+import com.example.game.Progression
 import com.example.game.RoomVariants
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,6 +23,10 @@ data class HatchOutcome(
     val isNewSpecies: Boolean,
     val newlyCompletedSetIds: List<String>,
     val bonusYarn: Long,
+    /** Head, body and tail did not all come from the same species. */
+    val isHybrid: Boolean = false,
+    /** One of the parts mutated (came from a set neither parent had). */
+    val mutant: Boolean = false,
 )
 
 /**
@@ -72,7 +78,7 @@ class GameRepository(context: Context) {
             }
             if (profile != null) {
                 val known = profile.discoveredCatIds.toMutableSet()
-                cats.forEach { known.add(it.speciesId) }
+                cats.filter { it.isPure }.forEach { known.add(it.speciesId) }
                 profile = profile.copy(discoveredCatIds = known.toList())
             }
             profileFlow.value = profile
@@ -167,11 +173,86 @@ class GameRepository(context: Context) {
             userId = userId,
             slotIndex = slotIndex,
             speciesId = traits.speciesId,
+            headId = traits.headId,
+            tailId = traits.tailId,
+            mutant = traits.mutant,
             durationSeconds = duration,
             readyAtEpochMs = System.currentTimeMillis() + duration * 1000L,
             soupBoosted = soupBoosted,
         )
         eggsFlow.value = (eggsFlow.value + egg).sortedBy { it.slotIndex }
+    }
+
+    /**
+     * Breeds two cats from the room. The pair is not used up: the egg appears in a free bed and the
+     * breeding costs fish. A mutation tonic (if you own one) is used up to make a mutation likely.
+     * Returns whether a tonic was used.
+     */
+    suspend fun breedCats(
+        userId: String,
+        aId: String,
+        bId: String,
+        slotIndex: Int,
+        fishCost: Long,
+    ): Result<Boolean> = mutate {
+        val p = currentProfile()
+        require(aId != bId) { "Pick two different cats" }
+        val a = catsFlow.value.firstOrNull { it.id == aId && !it.stored } ?: error("First cat is not in the room")
+        val b = catsFlow.value.firstOrNull { it.id == bId && !it.stored } ?: error("Second cat is not in the room")
+        require(p.whiskers >= fishCost) { "Breeding costs $fishCost fish bones" }
+        check(eggsFlow.value.none { it.slotIndex == slotIndex }) { "That bed already has an egg" }
+        val useTonic = p.tonics > 0
+        val chance = if (useTonic) CatGenetics.TONIC_MUTATION_CHANCE else CatGenetics.BASE_MUTATION_CHANCE
+        val traits = CatGenetics.breedOffspring(a, b, chance)
+        val egg = EggEntity(
+            id = newEggId("bred_egg"),
+            userId = userId,
+            slotIndex = slotIndex,
+            speciesId = traits.speciesId,
+            headId = traits.headId,
+            tailId = traits.tailId,
+            mutant = traits.mutant,
+            durationSeconds = traits.durationSeconds,
+            readyAtEpochMs = System.currentTimeMillis() + traits.durationSeconds * 1000L,
+        )
+        eggsFlow.value = (eggsFlow.value + egg).sortedBy { it.slotIndex }
+        profileFlow.value = p.copy(
+            whiskers = p.whiskers - fishCost,
+            tonics = if (useTonic) p.tonics - 1 else p.tonics,
+        )
+        useTonic
+    }
+
+    // ------------------------------------------------------------------- shop
+
+    /** Buys an egg that goes straight into a free bed. Pays fish bones, or yarn when [premium]. */
+    suspend fun buyEgg(
+        userId: String,
+        slotIndex: Int,
+        price: Long,
+        premium: Boolean,
+        rarityFloor: MutationRarity?,
+    ): Result<Unit> = mutate {
+        val p = currentProfile()
+        if (premium) require(p.yarn >= price) { "Need $price yarn" } else require(p.whiskers >= price) { "Need $price fish bones" }
+        check(eggsFlow.value.none { it.slotIndex == slotIndex }) { "That bed already has an egg" }
+        val traits = CatGenetics.breedEgg(nestCats = emptyList(), rarityFloor = rarityFloor)
+        val egg = EggEntity(
+            id = newEggId("shop_egg"),
+            userId = userId,
+            slotIndex = slotIndex,
+            speciesId = traits.speciesId,
+            durationSeconds = 4L,
+            readyAtEpochMs = System.currentTimeMillis() + 4000L,
+        )
+        eggsFlow.value = (eggsFlow.value + egg).sortedBy { it.slotIndex }
+        profileFlow.value = if (premium) p.copy(yarn = p.yarn - price) else p.copy(whiskers = p.whiskers - price)
+    }
+
+    suspend fun buyTonic(price: Long): Result<Unit> = mutate {
+        val p = currentProfile()
+        require(p.yarn >= price) { "Need $price yarn" }
+        profileFlow.value = p.copy(yarn = p.yarn - price, tonics = (p.tonics + 1).coerceAtMost(99))
     }
 
     /** Makes an egg ready to open (it still has to be tapped to hatch). */
@@ -203,10 +284,15 @@ class GameRepository(context: Context) {
         require(eggsFlow.value.any { it.id == egg.id }) { "Egg no longer exists" }
 
         val species = CatCatalog.getCat(egg.speciesId)
+        val head = CatCatalog.getCat(egg.headPart)
+        val tail = CatCatalog.getCat(egg.tailPart)
         val cat = CatEntity(
             id = newEggId("cat"),
             userId = userId,
             speciesId = species.id,
+            headId = head.id,
+            tailId = tail.id,
+            mutant = egg.mutant,
             generation = (maxGeneration + 1).coerceIn(1, 99999),
             pinned = false,
             posX = 0.12 + Random.nextDouble() * 0.76,
@@ -214,7 +300,8 @@ class GameRepository(context: Context) {
         )
 
         val oldSet = p.discoveredCatIds.toSet()
-        val isNew = species.id !in oldSet
+        // only a "complete" cat (head, body and tail from one species) counts as found
+        val isNew = cat.isPure && species.id !in oldSet
         val updated = if (isNew) (p.discoveredCatIds + species.id).distinct() else p.discoveredCatIds
         val updatedSet = updated.toSet()
 
@@ -238,6 +325,8 @@ class GameRepository(context: Context) {
             isNewSpecies = isNew,
             newlyCompletedSetIds = newlyCompletedSets.map { it.id },
             bonusYarn = setBonusYarn,
+            isHybrid = !cat.isPure,
+            mutant = cat.mutant,
         )
     }
 
@@ -247,7 +336,8 @@ class GameRepository(context: Context) {
             ?: error("Cat no longer exists")
         require(!stored.pinned) { "Pinned cats cannot be sacrificed" }
 
-        val earned = CatCatalog.getCat(stored.speciesId).rarity.whiskerReward.coerceAtLeast(10L)
+        val earned = listOf(stored.headPart, stored.bodyPart, stored.tailPart)
+            .maxOf { CatCatalog.getCat(it).rarity.whiskerReward }.coerceAtLeast(10L)
 
         catsFlow.value = catsFlow.value.filterNot { it.id == cat.id }
         profileFlow.value = p.copy(
@@ -363,9 +453,15 @@ class GameRepository(context: Context) {
         if (!RoomVariants.isUnlocked(v, p)) {
             val season = v.season
             if (season != null) error("Unlocks when you play during ${season.label}")
-            require(p.whiskers >= v.cost) { "Need ${v.cost} fish for that room" }
+            if (v.premium) {
+                require(p.yarn >= v.cost) { "Need ${v.cost} yarn for that room" }
+                next = next.copy(yarn = p.yarn - v.cost)
+            } else {
+                require(p.whiskers >= v.cost) { "Need ${v.cost} fish bones for that room" }
+                next = next.copy(whiskers = p.whiskers - v.cost)
+            }
             spent = v.cost
-            next = next.copy(whiskers = p.whiskers - v.cost, unlockedRooms = (p.unlockedRooms + v.id).distinct())
+            next = next.copy(unlockedRooms = (p.unlockedRooms + v.id).distinct())
         }
         profileFlow.value = next.copy(roomId = v.id)
         spent
@@ -392,6 +488,11 @@ class GameRepository(context: Context) {
 
     /** Puts a cat into the carrier (stored = true) or lets it out into the room. */
     suspend fun setCatStored(catId: String, stored: Boolean): Result<Unit> = mutate {
+        if (stored) {
+            check(catsFlow.value.count { it.stored } < Progression.CARRIER_CAPACITY) {
+                "Storage is full (${Progression.CARRIER_CAPACITY} cats)"
+            }
+        }
         catsFlow.value = catsFlow.value.map {
             if (it.id == catId) it.copy(stored = stored, posX = 0.3 + Random.nextDouble() * 0.4, posY = 0.3 + Random.nextDouble() * 0.5) else it
         }
@@ -421,6 +522,7 @@ private fun PlayerProfile.toJson() = JSONObject().apply {
     put("displayName", displayName)
     put("whiskers", whiskers)
     put("yarn", yarn)
+    put("tonics", tonics)
     put("nestCapacity", nestCapacity)
     put("totalHatched", totalHatched)
     put("totalSacrificed", totalSacrificed)
@@ -441,6 +543,7 @@ private fun JSONObject.toProfile(): PlayerProfile {
         displayName = optString("displayName", d.displayName),
         whiskers = optLong("whiskers", d.whiskers),
         yarn = yarnValue,
+        tonics = optInt("tonics", d.tonics),
         nestCapacity = maxOf(optInt("nestCapacity", d.nestCapacity), d.nestCapacity),
         totalHatched = optInt("totalHatched", d.totalHatched),
         totalSacrificed = optInt("totalSacrificed", d.totalSacrificed),
@@ -457,6 +560,9 @@ private fun CatEntity.toJson() = JSONObject().apply {
     put("id", id)
     put("userId", userId)
     put("speciesId", speciesId)
+    put("headId", headId)
+    put("tailId", tailId)
+    put("mutant", mutant)
     put("generation", generation)
     put("pinned", pinned)
     put("posX", posX)
@@ -473,6 +579,9 @@ private fun JSONObject.toCat(): CatEntity? {
         id = optString("id", d.id),
         userId = optString("userId", d.userId),
         speciesId = species,
+        headId = optString("headId", "").takeIf { CatCatalog.findCat(it) != null } ?: "",
+        tailId = optString("tailId", "").takeIf { CatCatalog.findCat(it) != null } ?: "",
+        mutant = optBoolean("mutant", false),
         generation = optInt("generation", d.generation),
         pinned = optBoolean("pinned", d.pinned),
         posX = optDouble("posX", d.posX),
@@ -486,6 +595,9 @@ private fun EggEntity.toJson() = JSONObject().apply {
     put("userId", userId)
     put("slotIndex", slotIndex)
     put("speciesId", speciesId)
+    put("headId", headId)
+    put("tailId", tailId)
+    put("mutant", mutant)
     put("durationSeconds", durationSeconds)
     put("readyAtEpochMs", readyAtEpochMs)
     put("soupBoosted", soupBoosted)
@@ -500,6 +612,9 @@ private fun JSONObject.toEgg(): EggEntity? {
         userId = optString("userId", d.userId),
         slotIndex = optInt("slotIndex", d.slotIndex),
         speciesId = species,
+        headId = optString("headId", "").takeIf { CatCatalog.findCat(it) != null } ?: "",
+        tailId = optString("tailId", "").takeIf { CatCatalog.findCat(it) != null } ?: "",
+        mutant = optBoolean("mutant", false),
         durationSeconds = optLong("durationSeconds", d.durationSeconds),
         readyAtEpochMs = optLong("readyAtEpochMs", d.readyAtEpochMs),
         soupBoosted = optBoolean("soupBoosted", d.soupBoosted),

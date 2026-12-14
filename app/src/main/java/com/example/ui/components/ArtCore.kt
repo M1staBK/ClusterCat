@@ -41,8 +41,38 @@ internal class CatLook(
     val headKind: String, val headPrimary: Color, val headAccent: Color,
     val bodyKind: String, val bodyPrimary: Color, val bodyAccent: Color,
     val tailKind: String, val tailPrimary: Color, val tailAccent: Color,
+    /** Fur of the body and legs. */
     val coat: CoatLook,
-)
+    /** Fur of the head (differs from [coat] on hybrid cats). */
+    val headCoat: CoatLook = coat,
+    /** Fur of the tail (differs from [coat] on hybrid cats). */
+    val tailCoat: CoatLook = coat,
+) {
+    /** The same look, but with the head's fur as the main coat, for drawing the head. */
+    fun forHead(): CatLook = if (headCoat === coat) this else CatLook(
+        headKind, headPrimary, headAccent, bodyKind, bodyPrimary, bodyAccent,
+        tailKind, tailPrimary, tailAccent, headCoat, headCoat, tailCoat,
+    )
+}
+
+private fun coatLookOf(id: String): CoatLook {
+    val c = CatCatalog.getCoat(id)
+    return CoatLook(Color(c.baseHex), Color(c.lightHex), Color(c.darkHex), Color(c.spotHex), Color(c.eyeHex), c.pattern)
+}
+
+/** A hybrid: the head of one species, the body of another and the tail of a third. */
+internal fun lookOfParts(headId: String, bodyId: String, tailId: String): CatLook {
+    val h = CatCatalog.getCat(headId)
+    val b = CatCatalog.getCat(bodyId)
+    val t = CatCatalog.getCat(tailId)
+    val bodyCoat = coatLookOf(b.coatId)
+    return CatLook(
+        h.head.kind, Color(h.head.primaryHex), Color(h.head.accentHex),
+        b.body.kind, Color(b.body.primaryHex), Color(b.body.accentHex),
+        t.tail.kind, Color(t.tail.primaryHex), Color(t.tail.accentHex),
+        bodyCoat, coatLookOf(h.coatId), coatLookOf(t.coatId),
+    )
+}
 
 internal fun lookOf(def: CatDef): CatLook {
     val c = CatCatalog.getCoat(def.coatId)

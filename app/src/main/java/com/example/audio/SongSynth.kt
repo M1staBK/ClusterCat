@@ -96,6 +96,62 @@ internal object TrackLibrary {
             scalePcs = intArrayOf(7, 9, 11, 0, 2, 4, 6),
             seed = 53, melodyLow = 67, melodyHigh = 86,
         ),
+        TrackSpec(
+            name = "Paper Lantern Rain",
+            bpm = 76.0, swing = 0.18, style = Style.LOFI,
+            chords = listOf(
+                intArrayOf(50, 53, 57, 60, 64), // Dm9
+                intArrayOf(55, 58, 62, 65, 69), // Gm9
+                intArrayOf(48, 52, 55, 59, 62), // Cmaj9
+                intArrayOf(53, 57, 60, 64, 67), // Fmaj9
+            ),
+            roots = intArrayOf(38, 43, 36, 41),
+            chordBars = 2,
+            scalePcs = intArrayOf(2, 4, 5, 7, 9, 10, 0),
+            seed = 71, melodyLow = 67, melodyHigh = 86,
+        ),
+        TrackSpec(
+            name = "Neon Paws",
+            bpm = 174.0, swing = 0.0, style = Style.DNB,
+            chords = listOf(
+                intArrayOf(57, 60, 64, 67, 71), // Am9
+                intArrayOf(55, 59, 62, 66, 69), // G6/9
+                intArrayOf(53, 57, 60, 64, 67), // Fmaj9
+                intArrayOf(52, 56, 59, 62, 66), // E7#9-ish
+            ),
+            roots = intArrayOf(45, 43, 41, 40),
+            chordBars = 1,
+            scalePcs = intArrayOf(9, 11, 0, 2, 4, 5, 7),
+            seed = 89, melodyLow = 69, melodyHigh = 88,
+        ),
+        TrackSpec(
+            name = "Midnight Tuna Run",
+            bpm = 122.0, swing = 0.05, style = Style.HOUSE,
+            chords = listOf(
+                intArrayOf(52, 55, 59, 62, 66), // Em9
+                intArrayOf(48, 52, 55, 59, 62), // Cmaj9
+                intArrayOf(50, 54, 57, 59, 64), // D6/9
+                intArrayOf(47, 51, 54, 57, 61), // Bm7b5-ish
+            ),
+            roots = intArrayOf(40, 36, 38, 35),
+            chordBars = 2,
+            scalePcs = intArrayOf(4, 6, 7, 9, 11, 0, 2),
+            seed = 97, melodyLow = 67, melodyHigh = 90,
+        ),
+        TrackSpec(
+            name = "Yarn Cloud Lullaby",
+            bpm = 86.0, swing = 0.10, style = Style.DREAM,
+            chords = listOf(
+                intArrayOf(53, 57, 60, 64, 67), // Fmaj9
+                intArrayOf(55, 59, 62, 66, 69), // G6/9
+                intArrayOf(57, 60, 64, 67, 71), // Am9
+                intArrayOf(50, 53, 57, 60, 64), // Dm9
+            ),
+            roots = intArrayOf(41, 43, 45, 38),
+            chordBars = 2,
+            scalePcs = intArrayOf(5, 7, 9, 10, 0, 2, 4),
+            seed = 103, melodyLow = 65, melodyHigh = 86,
+        ),
     )
 }
 
