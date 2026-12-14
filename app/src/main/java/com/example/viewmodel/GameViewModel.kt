@@ -32,7 +32,7 @@ class GameViewModel(
     val audioEngine: LiquidDnbEngine,
 ) : ViewModel() {
 
-    private companion object {
+    companion object {
         const val TAG = "ClustercatVM"
         const val STOP_TIMEOUT_MS = 5000L
         /** A new egg is laid by itself this often while there is a free slot. */
