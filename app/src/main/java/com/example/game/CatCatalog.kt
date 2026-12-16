@@ -18,12 +18,12 @@ enum class MutationRarity(
     val weight: Int,
     val hatchSeconds: Long,
 ) {
-    COMMON("Common", RarityCommon, 15L, 0, 34, 5L),
-    UNCOMMON("Uncommon", RarityUncommon, 30L, 1, 26, 7L),
-    RARE("Rare", RarityRare, 65L, 2, 18, 10L),
-    EPIC("Epic", RarityEpic, 140L, 3, 11, 14L),
-    LEGENDARY("Legendary", RarityLegendary, 300L, 4, 7, 18L),
-    CURSED("Cursed", RarityCursed, 450L, 5, 4, 20L);
+    COMMON("Common", RarityCommon, 15L, 0, 34, 20L),
+    UNCOMMON("Uncommon", RarityUncommon, 30L, 1, 26, 45L),
+    RARE("Rare", RarityRare, 65L, 2, 14, 120L),
+    EPIC("Epic", RarityEpic, 140L, 3, 7, 300L),
+    LEGENDARY("Legendary", RarityLegendary, 300L, 4, 3, 600L),
+    CURSED("Cursed", RarityCursed, 450L, 5, 2, 900L);
 
     companion object {
         fun fromRaw(raw: String): MutationRarity =
@@ -380,13 +380,11 @@ object CatGenetics {
         val head = pick(a.headPart, b.headPart)
         val body = pick(a.bodyPart, b.bodyPart)
         val tail = pick(a.tailPart, b.tailPart)
-        val best = listOf(head, body, tail)
-            .mapNotNull { CatCatalog.findCat(it)?.rarity }
-            .maxByOrNull { it.rank } ?: MutationRarity.COMMON
+        val best = eggRarity(head, body, tail)
         return BredEgg(
             speciesId = body,
             rarity = best,
-            durationSeconds = best.hatchSeconds + 6L,
+            durationSeconds = best.hatchSeconds,
             headId = head,
             tailId = tail,
             mutant = mutated,
@@ -403,12 +401,25 @@ object CatGenetics {
         return items.last()
     }
 
+    /** Chance that a freshly laid egg is a "pure" egg (head, body and tail from one species). */
+    const val PURE_EGG_CHANCE = 0.08
+
     /**
-     * Rolls which cat is inside a new egg.
-     *  - Half of the time the egg "runs in the family": it comes from a set one of the
-     *    cats in the nest belongs to, so a themed nest makes themed eggs.
-     *  - Otherwise it is a fully random roll over every cat.
-     * [rarityFloor] guarantees a minimum rarity (Hairball Soup, day-7 reward).
+     * An egg is as rare as the parts inside it: mostly the average of the three parts, pulled up
+     * towards the best one.
+     */
+    fun eggRarity(headId: String, bodyId: String, tailId: String): MutationRarity {
+        val ranks = listOf(headId, bodyId, tailId).map { (CatCatalog.findCat(it)?.rarity ?: MutationRarity.COMMON).rank }
+        val rank = Math.round((ranks.sum() + ranks.max()) / 4.0).toInt().coerceIn(0, MutationRarity.entries.size - 1)
+        return MutationRarity.entries.first { it.rank == rank }
+    }
+
+    /**
+     * Rolls a new egg. Every part (head, body, tail) is rolled on its own, so most eggs are
+     * hybrids and a pure egg is rare ([PURE_EGG_CHANCE]). Rare parts are rare, and the egg takes as
+     * long to hatch as its rarity says. [rarityFloor] guarantees that at least one part has that
+     * rarity (Hairball Soup, shop eggs, the day-7 reward). With cats in the nest, a part may come
+     * from the set one of them belongs to.
      */
     fun breedEgg(
         nestCats: List<CatEntity>,
@@ -416,31 +427,40 @@ object CatGenetics {
         soupBoosted: Boolean = false,
     ): BredEgg {
         val floorRank = rarityFloor?.rank ?: 0
-        val eligible = CatCatalog.cats.filter { it.rarity.rank >= floorRank }
         val rareBoost = if (soupBoosted) 1.7 else 1.0
-        fun weightOf(def: CatDef): Double =
-            def.rarity.weight * (if (def.rarity.rank >= MutationRarity.RARE.rank) rareBoost else 1.0)
-
         val parentSets = nestCats.mapNotNull { CatCatalog.findCat(it.speciesId)?.setId }
-        val family = parentSets.isNotEmpty() && Random.nextDouble() < 0.5
 
-        val familyPool = if (family) {
-            val setId = parentSets.random()
-            eligible.filter { it.setId == setId }
-        } else {
-            emptyList()
-        }
-
-        val chosen: CatDef = if (familyPool.isNotEmpty()) {
-            weightedPick(familyPool, ::weightOf)
-        } else {
-            // roll the rarity tier first so rare cats keep their intended odds
-            val tiers = MutationRarity.entries.filter { it.rank >= floorRank }
+        fun rollOne(minRank: Int): CatDef {
+            if (parentSets.isNotEmpty() && Random.nextDouble() < 0.25) {
+                val pool = CatCatalog.cats.filter { it.setId == parentSets.random() && it.rarity.rank >= minRank }
+                if (pool.isNotEmpty()) {
+                    return weightedPick(pool) { it.rarity.weight * (if (it.rarity.rank >= MutationRarity.RARE.rank) rareBoost else 1.0) }
+                }
+            }
+            val tiers = MutationRarity.entries.filter { it.rank >= minRank }
             val tier = weightedPick(tiers) { t ->
                 t.weight * (if (t.rank >= MutationRarity.RARE.rank) rareBoost else 1.0)
             }
-            eligible.filter { it.rarity == tier }.ifEmpty { eligible }.random()
+            return CatCatalog.cats.filter { it.rarity == tier }.ifEmpty { CatCatalog.cats }.random()
         }
-        return BredEgg(chosen.id, chosen.rarity, chosen.rarity.hatchSeconds)
+
+        val parts: List<CatDef> = if (Random.nextDouble() < PURE_EGG_CHANCE) {
+            val one = rollOne(floorRank)
+            listOf(one, one, one)
+        } else {
+            val list = MutableList(3) { rollOne(0) }
+            if (floorRank > 0 && list.none { it.rarity.rank >= floorRank }) {
+                list[Random.nextInt(3)] = rollOne(floorRank)
+            }
+            list
+        }
+        val rarity = eggRarity(parts[0].id, parts[1].id, parts[2].id)
+        return BredEgg(
+            speciesId = parts[1].id,
+            rarity = rarity,
+            durationSeconds = rarity.hatchSeconds,
+            headId = parts[0].id,
+            tailId = parts[2].id,
+        )
     }
 }

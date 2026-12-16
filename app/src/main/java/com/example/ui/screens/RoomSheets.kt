@@ -2,7 +2,7 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -28,12 +29,18 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -41,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import com.example.game.CatEntity
 import com.example.game.PlayerProfile
 import com.example.game.Progression
+import com.example.game.RoomStyles
 import com.example.game.RoomVariant
 import com.example.game.RoomVariants
 import com.example.ui.components.CatSprite
@@ -110,42 +118,132 @@ private fun PriceTag(price: Long, premium: Boolean) {
 
 // ---------------------------------------------------------------------------- the den
 
-/** The Den: pick which room you are in. Rooms you do not own yet are bought in the shop. */
+/** The Den: pick a room theme, or mix your own wall and floor one by one. */
 @Composable
 internal fun DenSheet(
     profile: PlayerProfile,
-    onSelect: (String) -> Unit,
-    onOpenShop: () -> Unit,
+    onSelectRoom: (String) -> Unit,
+    onSelectWall: (String) -> Unit,
+    onSelectFloor: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var tab by remember { mutableIntStateOf(0) }
+    val wall = RoomStyles.activeWall(profile)
+    val floor = RoomStyles.activeFloor(profile)
     SheetFrame(
         title = "The Den",
-        subtitle = "Seasonal rooms unlock when you play in their season, and stay yours forever.",
+        subtitle = "Pick a theme, or mix a wall and a floor yourself. Everything you buy stays yours.",
         onDismiss = onDismiss,
     ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+            listOf("Themes", "Walls", "Floors").forEachIndexed { i, label ->
+                Surface(
+                    modifier = Modifier.weight(1f).clickable { tab = i },
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (tab == i) MintRibbonInactive else ParchmentWarm,
+                    border = BorderStroke(2.dp, InkBlack),
+                ) {
+                    Text(
+                        label,
+                        modifier = Modifier.padding(vertical = 8.dp).fillMaxWidth(),
+                        textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.labelLarge.copy(color = InkBlack, fontWeight = FontWeight.Bold),
+                    )
+                }
+            }
+        }
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            items(RoomVariants.all, key = { it.id }) { room ->
-                RoomTile(
-                    room = room,
-                    profile = profile,
-                    onClick = {
-                        if (RoomVariants.isUnlocked(room, profile)) onSelect(room.id) else if (room.season == null) onOpenShop()
-                    },
-                )
+            when (tab) {
+                0 -> items(RoomVariants.all, key = { "t_" + it.id }) { room ->
+                    val unlocked = RoomVariants.isUnlocked(room, profile)
+                    val inSeason = room.season?.containsNow() == true
+                    StyleTile(
+                        name = room.name,
+                        selected = profile.roomId == room.id && profile.wallId.isEmpty() && profile.floorId.isEmpty(),
+                        owned = unlocked,
+                        price = room.cost,
+                        premium = room.premium,
+                        note = when {
+                            unlocked -> "Tap to move in"
+                            room.season != null -> "Unlocks in ${room.season.label.substringBefore(" (")}"
+                            else -> ""
+                        },
+                        badge = if (room.season != null) (if (inSeason) "IN SEASON" else "SEASONAL") else null,
+                        onClick = { if (unlocked || room.season == null) onSelectRoom(room.id) },
+                    ) {
+                        Canvas(Modifier.fillMaxSize()) {
+                            val s = size.width / RW
+                            scale(s, Offset.Zero) {
+                                translate(0f, -300f) {
+                                    clipRect(0f, 300f, RW, 1100f) {
+                                        drawRoomStatic(
+                                            RoomStyles.wall(room.wallId) ?: RoomStyles.walls.first(),
+                                            RoomStyles.floor(room.floorId) ?: RoomStyles.floors.first(),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                1 -> items(RoomStyles.walls, key = { "w_" + it.id }) { w ->
+                    StyleTile(
+                        name = w.name,
+                        selected = wall.id == w.id,
+                        owned = RoomStyles.ownsWall(w, profile),
+                        price = w.cost,
+                        premium = w.premium,
+                        note = "",
+                        onClick = { onSelectWall(w.id) },
+                    ) {
+                        Canvas(Modifier.fillMaxSize()) {
+                            val s = size.width / 560f
+                            scale(s, Offset.Zero) {
+                                translate(-56f, -200f) { clipRect(56f, 200f, 616f, 650f) { drawWall(w) } }
+                            }
+                        }
+                    }
+                }
+                else -> items(RoomStyles.floors, key = { "f_" + it.id }) { f ->
+                    StyleTile(
+                        name = f.name,
+                        selected = floor.id == f.id,
+                        owned = RoomStyles.ownsFloor(f, profile),
+                        price = f.cost,
+                        premium = f.premium,
+                        note = "",
+                        onClick = { onSelectFloor(f.id) },
+                    ) {
+                        Canvas(Modifier.fillMaxSize()) {
+                            val s = size.width / 560f
+                            scale(s, Offset.Zero) {
+                                translate(-56f, -700f) { clipRect(56f, 700f, 616f, 1150f) { drawFloor(f) } }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
 }
 
+/** One card in the Den or the decoration picker. */
 @Composable
-private fun RoomTile(room: RoomVariant, profile: PlayerProfile, onClick: () -> Unit) {
-    val unlocked = RoomVariants.isUnlocked(room, profile)
-    val selected = profile.roomId == room.id
-    val inSeason = room.season?.containsNow() == true
+private fun StyleTile(
+    name: String,
+    selected: Boolean,
+    owned: Boolean,
+    price: Long,
+    premium: Boolean,
+    note: String,
+    badge: String? = null,
+    onClick: () -> Unit,
+    thumb: @Composable () -> Unit,
+) {
     Surface(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
         shape = RoundedCornerShape(14.dp),
@@ -153,41 +251,96 @@ private fun RoomTile(room: RoomVariant, profile: PlayerProfile, onClick: () -> U
         border = BorderStroke(if (selected) 3.dp else 2.dp, InkBlack),
     ) {
         Column(modifier = Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Box(modifier = Modifier.fillMaxWidth().aspectRatio(1.25f).clip(RoundedCornerShape(10.dp))) {
-                Image(
-                    painter = painterResource(roomDrawableFor(room.id)),
-                    contentDescription = room.name,
-                    contentScale = ContentScale.Crop,
-                    alignment = Alignment.Center,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                if (!unlocked) Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)))
-                if (room.season != null) {
+            Box(modifier = Modifier.fillMaxWidth().aspectRatio(1.1f).clip(RoundedCornerShape(10.dp))) {
+                thumb()
+                if (!owned) Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)))
+                if (badge != null) {
                     Surface(
                         modifier = Modifier.align(Alignment.TopStart).padding(4.dp),
                         shape = RoundedCornerShape(50),
-                        color = if (inSeason) GoldCompleted else ParchmentCream,
+                        color = GoldCompleted,
                         border = BorderStroke(1.5.dp, InkBlack),
                     ) {
                         Text(
-                            if (inSeason) "IN SEASON" else "SEASONAL",
+                            badge,
                             style = MaterialTheme.typography.labelSmall.copy(color = InkBlack, fontWeight = FontWeight.Bold, fontSize = 9.sp),
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
                         )
                     }
                 }
             }
-            Text(room.name, style = MaterialTheme.typography.labelLarge.copy(color = InkBlack, fontWeight = FontWeight.Bold), maxLines = 1)
+            Text(name, style = MaterialTheme.typography.labelLarge.copy(color = InkBlack, fontWeight = FontWeight.Bold), maxLines = 1)
             when {
-                selected -> Text("In this room", style = MaterialTheme.typography.labelSmall.copy(color = InkBlack))
-                unlocked -> Text("Tap to move in", style = MaterialTheme.typography.labelSmall.copy(color = InkCharcoal))
-                room.season != null -> Text(
-                    "Unlocks in ${room.season.label.substringBefore(" (")}",
-                    style = MaterialTheme.typography.labelSmall.copy(color = InkCharcoal),
-                )
-                else -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    PriceTag(room.cost, room.premium)
-                    Text("in the Shop", style = MaterialTheme.typography.labelSmall.copy(color = InkCharcoal))
+                selected -> Text("In use", style = MaterialTheme.typography.labelSmall.copy(color = InkBlack))
+                owned -> Text(note.ifEmpty { "Tap to use" }, style = MaterialTheme.typography.labelSmall.copy(color = InkCharcoal))
+                price > 0L -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    PriceTag(price, premium)
+                    Text("tap to buy", style = MaterialTheme.typography.labelSmall.copy(color = InkCharcoal))
+                }
+                else -> Text(note, style = MaterialTheme.typography.labelSmall.copy(color = InkCharcoal))
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------------ decoration picker
+
+/** Choose what stands in one decoration spot. [slot]: 0 left, 1 right, 2 wall. */
+@Composable
+internal fun DecorPicker(
+    slot: Int,
+    profile: PlayerProfile,
+    onPick: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val spotName = when (slot) { 0 -> "left spot"; 1 -> "right spot"; else -> "wall" }
+    val bonus = RoomStyles.hatchBonusPct(profile.decor)
+    SheetFrame(
+        title = "Decorate: $spotName",
+        subtitle = "Eggs hatch $bonus% faster right now. Three from the same set add +${RoomStyles.SET_BONUS_PCT}% more. Cats play with some of them.",
+        onDismiss = onDismiss,
+    ) {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(2),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            item(key = "none") {
+                StyleTile(
+                    name = "Nothing",
+                    selected = profile.decor.getOrElse(slot) { "" }.isEmpty(),
+                    owned = true,
+                    price = 0L,
+                    premium = false,
+                    note = "Leave it empty",
+                    onClick = { onPick("") },
+                ) { Box(Modifier.fillMaxSize().background(Color(0xFF3A3632))) }
+            }
+            items(RoomStyles.decor.filter { it.onWall == (slot == 2) }, key = { it.id }) { d ->
+                val inOtherSpot = profile.decor.withIndex().any { (i, v) -> i != slot && v == d.id }
+                StyleTile(
+                    name = d.name,
+                    selected = profile.decor.getOrElse(slot) { "" } == d.id,
+                    owned = RoomStyles.ownsDecor(d, profile),
+                    price = d.cost,
+                    premium = d.premium,
+                    note = (if (inOtherSpot) "In the other spot. " else "") + "${d.set} set, -${d.bonusPct}% hatch time" + (if (d.playable) ", cats play" else ""),
+                    onClick = { onPick(d.id) },
+                ) {
+                    Canvas(Modifier.fillMaxSize().background(Color(0xFF4A423C))) {
+                        if (d.onWall) {
+                            if (d.id == "lights") {
+                                val s = size.width / RW
+                                scale(s, Offset.Zero) { translate(0f, 40f) { drawDecor(d.id, 0f, 120f, 7f, "x") } }
+                            } else {
+                                val s = size.width / (if (d.id == "fan") 560f else 280f)
+                                translate(size.width / 2f, size.height / 2f) { scale(s, Offset.Zero) { drawDecor(d.id, 0f, 0f, 7f, "x") } }
+                            }
+                        } else {
+                            val s = size.height / 270f
+                            translate(size.width / 2f, size.height * 0.92f) { scale(s, Offset.Zero) { drawDecor(d.id, 0f, 0f, 7f, "x") } }
+                        }
+                    }
                 }
             }
         }
@@ -348,6 +501,11 @@ internal fun SettingsDialog(
     musicEnabled: Boolean,
     sfxEnabled: Boolean,
     nowPlaying: String,
+    trackNames: List<String>,
+    currentTrack: Int,
+    shuffle: Boolean,
+    onSelectTrack: (Int) -> Unit,
+    onToggleShuffle: () -> Unit,
     onToggleMusic: () -> Unit,
     onToggleSfx: () -> Unit,
     onDismiss: () -> Unit,
@@ -389,6 +547,38 @@ internal fun SettingsDialog(
                         )
                     }
                     Switch(checked = musicEnabled, onCheckedChange = { onToggleMusic() })
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Shuffle songs", style = MaterialTheme.typography.titleSmall.copy(color = InkBlack, fontWeight = FontWeight.Bold))
+                    Switch(checked = shuffle, onCheckedChange = { onToggleShuffle() })
+                }
+                Text("Songs", style = MaterialTheme.typography.labelLarge.copy(color = InkBlack, fontWeight = FontWeight.Bold))
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    trackNames.forEachIndexed { i, name ->
+                        val playing = musicEnabled && i == currentTrack
+                        Surface(
+                            modifier = Modifier.fillMaxWidth().clickable { onSelectTrack(i) },
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (playing) MintRibbonActive else ParchmentWarm,
+                            border = BorderStroke(if (playing) 2.5.dp else 1.5.dp, InkBlack),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(if (playing) "\u25B6" else "\u266A", style = MaterialTheme.typography.labelLarge.copy(color = InkBlack))
+                                Text(name, style = MaterialTheme.typography.labelLarge.copy(color = InkBlack, fontWeight = if (playing) FontWeight.Bold else FontWeight.Normal))
+                            }
+                        }
+                    }
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),

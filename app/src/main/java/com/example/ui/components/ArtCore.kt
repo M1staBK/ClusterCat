@@ -3,6 +3,7 @@ package com.example.ui.components
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -257,3 +258,82 @@ internal class Curve(val pts: FloatArray) {
 }
 
 internal fun len(x: Float, y: Float) = sqrt(x * x + y * y)
+
+
+// ------------------------------------------------------------- shading helpers
+//
+// Everything here is skipped for silhouettes (sil != null) so undiscovered cats stay flat.
+
+/** Coloured shadow / light taken from a fur colour (looks richer than plain black and white). */
+internal fun shadowOf(c: Color): Color = c.shade(0.6f)
+internal fun glowOf(c: Color): Color = c.tint(0.62f)
+
+/** Cheap deterministic noise 0..1 so fur tufts sit in the same place every frame. */
+internal fun rnd(i: Int): Float {
+    val v = sin(i * 12.9898f + 4.1414f) * 43758.547f
+    return v - kotlin.math.floor(v)
+}
+
+internal fun Pen.brushV(top: Float, bottom: Float, vararg c: Color): Brush =
+    Brush.verticalGradient(c.toList(), py(top), py(bottom))
+
+internal fun Pen.brushH(left: Float, right: Float, vararg c: Color): Brush =
+    Brush.horizontalGradient(c.toList(), px(left), px(right))
+
+internal fun Pen.brushR(cx: Float, cy: Float, r: Float, vararg c: Color): Brush =
+    Brush.radialGradient(c.toList(), pt(cx, cy), r * s)
+
+internal fun Pen.brushL(x1: Float, y1: Float, x2: Float, y2: Float, vararg c: Color): Brush =
+    Brush.linearGradient(c.toList(), pt(x1, y1), pt(x2, y2))
+
+/** Fills [p] with a gradient (no outline). Does nothing for silhouettes. */
+internal fun Pen.paint(p: Path, b: Brush) {
+    if (sil == null) d.drawPath(p, b)
+}
+
+/** A soft blob made from stacked, shrinking ovals (no shader needed). */
+internal fun Pen.softOval(cx: Float, cy: Float, rx: Float, ry: Float, color: Color, layers: Int = 4) {
+    if (sil != null) return
+    val a = color.alpha / layers
+    for (i in 0 until layers) {
+        val k = 1f - i.toFloat() / layers * 0.72f
+        d.drawOval(color.copy(alpha = a), pt(cx - rx * k, cy - ry * k), sz(rx * k * 2f, ry * k * 2f))
+    }
+}
+
+/** Oval filled with a gradient brush. */
+internal fun Pen.ovalBrush(cx: Float, cy: Float, rx: Float, ry: Float, b: Brush) {
+    if (sil == null) d.drawOval(b, pt(cx - rx, cy - ry), sz(rx * 2f, ry * 2f))
+}
+
+/** Many short fur strokes in one draw call: [pts] holds x1,y1,x2,y2 per stroke, drawn as tiny curves. */
+internal fun Pen.ticks(pts: FloatArray, color: Color, wLocal: Float) {
+    if (sil != null || pts.size < 4) return
+    val p = path {
+        var i = 0
+        while (i + 3 < pts.size) {
+            val x1 = pts[i]; val y1 = pts[i + 1]; val x2 = pts[i + 2]; val y2 = pts[i + 3]
+            m(x1, y1)
+            q((x1 + x2) * 0.5f + (y2 - y1) * 0.22f, (y1 + y2) * 0.5f - (x2 - x1) * 0.22f, x2, y2)
+            i += 4
+        }
+    }
+    d.drawPath(p, color, style = Stroke(width = wLocal * s, cap = StrokeCap.Round, join = StrokeJoin.Round))
+}
+
+/** A tapered stroke (thick at the start, pointed at the end) as a filled shape. */
+internal fun Pen.taper(x1: Float, y1: Float, x2: Float, y2: Float, w: Float, bend: Float, color: Color) {
+    val dx = x2 - x1
+    val dy = y2 - y1
+    val l = len(dx, dy).coerceAtLeast(0.001f)
+    val nx = -dy / l * w * 0.5f
+    val ny = dx / l * w * 0.5f
+    val mx = (x1 + x2) * 0.5f + (-dy / l) * bend
+    val my = (y1 + y2) * 0.5f + (dx / l) * bend
+    fill(path {
+        m(x1 + nx, y1 + ny)
+        q(mx + nx * 0.6f, my + ny * 0.6f, x2, y2)
+        q(mx - nx * 0.6f, my - ny * 0.6f, x1 - nx, y1 - ny)
+        z()
+    }, color)
+}

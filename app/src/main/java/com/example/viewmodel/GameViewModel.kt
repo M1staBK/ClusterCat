@@ -234,8 +234,9 @@ class GameViewModel(
 
     fun rushEgg(egg: EggEntity) {
         val profile = (profileState.value as? UiState.Success)?.data ?: return
-        if (profile.yarn < 1L) {
-            _statusBanner.value = "Need 1 Yarn to finish an egg right now!"
+        val rushCost = 1L + egg.rarity.rank
+        if (profile.yarn < rushCost) {
+            _statusBanner.value = "Need $rushCost yarn to finish this egg right now!"
             return
         }
         viewModelScope.launch {
@@ -442,6 +443,28 @@ class GameViewModel(
                     }
                 }
                 .onFailure { _statusBanner.value = it.message ?: "Could not change the room" }
+        }
+    }
+
+    fun selectWall(id: String) = styleCall("Wall") { repository.selectWall(id) }
+
+    fun selectFloor(id: String) = styleCall("Floor") { repository.selectFloor(id) }
+
+    /** [slot]: 0 left, 1 right, 2 wall. A blank [id] empties the spot. */
+    fun placeDecor(slot: Int, id: String) = styleCall("Decoration") { repository.placeDecor(slot, id) }
+
+    private fun styleCall(what: String, block: suspend () -> Result<Long>) {
+        viewModelScope.launch {
+            block()
+                .onSuccess { spent ->
+                    if (spent > 0L) {
+                        audioEngine.playRewardChime()
+                        _statusBanner.value = "$what bought!"
+                    } else {
+                        audioEngine.playMeowChirp()
+                    }
+                }
+                .onFailure { _statusBanner.value = it.message ?: "Could not change that" }
         }
     }
 

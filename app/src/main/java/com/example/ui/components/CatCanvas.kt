@@ -42,6 +42,7 @@ import com.example.ui.theme.ParchmentCream
 import com.example.ui.theme.VoidMagenta
 import com.example.ui.theme.VoidPurple
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -83,6 +84,8 @@ class CatPose {
     var rest by mutableStateOf(false)
     var sleeping by mutableStateOf(false)
     var held by mutableStateOf(false)
+    /** Batting at a toy or decoration: bouncy play-bow with a fast tail. */
+    var playing by mutableStateOf(false)
 }
 
 /**
@@ -145,17 +148,42 @@ fun CatSprite(
             held = held,
             blink = blink,
             tongue = tongue,
+            playing = pose?.playing == true,
         )
         val facing = pose?.facing ?: 1f
 
         scale(scaleX = facing, scaleY = 1f, pivot = Offset(this.size.width * 0.5f, 0f)) {
             if (showShadow) {
+                // soft contact shadow: a radial gradient squashed flat, tighter and darker right under the paws
                 val lift = if (held) 0.55f else 1f
-                drawOval(
-                    color = InkBlack.copy(alpha = (if (silhouette) 0.10f else 0.26f) * lift),
-                    topLeft = Offset(ox - 62f * s * lift, oy + 33f * s + (if (held) 10f * s else 0f)),
-                    size = Size(124f * s * lift, 13f * s * lift),
-                )
+                val shrink = if (anim.moving) 1f - 0.05f * abs(sin(2f * PI.toFloat() * anim.phase)) else 1f
+                val sc = Offset(ox + 2f * s, oy + 45.5f * s + (if (held) 12f * s else 0f))
+                val a = (if (silhouette) 0.14f else 0.4f) * lift
+                val r = 66f * s * lift * shrink
+                scale(scaleX = 1f, scaleY = 0.15f, pivot = sc) {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(InkBlack.copy(alpha = a), InkBlack.copy(alpha = a * 0.5f), InkBlack.copy(alpha = 0f)),
+                            center = sc,
+                            radius = r,
+                        ),
+                        radius = r,
+                        center = sc,
+                    )
+                }
+                if (!silhouette) {
+                    scale(scaleX = 1f, scaleY = 0.12f, pivot = sc) {
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(InkBlack.copy(alpha = 0.34f * lift), InkBlack.copy(alpha = 0f)),
+                                center = sc,
+                                radius = r * 0.55f,
+                            ),
+                            radius = r * 0.55f,
+                            center = sc,
+                        )
+                    }
+                }
             }
 
             if (showHalo && !silhouette && rarity.rank >= MutationRarity.RARE.rank) {

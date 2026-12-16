@@ -3,6 +3,8 @@ package com.example.ui.components
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.rotate
+import kotlin.math.sin
 import com.example.game.CoatPattern
 
 private val EarPink = Color(0xFFE79BA6)
@@ -44,37 +46,71 @@ private fun Pen.earInner(dir: Float): Path = path {
 
 // ------------------------------------------------------------------- head
 
+/** A quick flick of one ear every few seconds (degrees, 0 most of the time). */
+private fun earTwitch(dir: Float, time: Float): Float {
+    val cyc = (time * 0.23f + (if (dir > 0f) 0.41f else 0f)) % 1f
+    return if (cyc < 0.07f) sin(cyc / 0.07f * 9.42f) * 9f * dir else 0f
+}
+
 internal fun Pen.drawEars(coat: CoatLook, time: Float = 0f) {
     for (dir in floatArrayOf(-1f, 1f)) {
         var c = coat.base
         if (coat.pattern == CoatPattern.POINTS) c = coat.dark
         if (coat.pattern == CoatPattern.CALICO) c = if (dir < 0f) coat.spot else coat.dark
         val ear = earPath(dir)
-        fill(ear, c)
-        clip(ear) {
-            // bottom shading so ears feel round
-            oval(dir * 20f, -42f, 14f, 10f, c.shade(0.2f), ol = false)
+        val inner = earInner(dir)
+        d.rotate(degrees = earTwitch(dir, time), pivot = pt(dir * 20f, -48f)) {
+            fill(ear, c)
+            clip(ear) {
+                // bottom shading so ears feel round, light on the outer edge
+                oval(dir * 20f, -42f, 14f, 10f, c.shade(0.2f), ol = false)
+                paint(ear, brushL(dir * 36f, -72f, dir * 10f, -52f, glowOf(c).copy(alpha = 0.34f), c.copy(alpha = 0f), shadowOf(c).copy(alpha = 0.3f)))
+            }
+            fill(inner, EarPink.tint(0.1f).copy(alpha = 0.9f))
+            clip(inner) {
+                paint(inner, brushV(-67f, -44f, EarPink.tint(0.45f).copy(alpha = 0.5f), EarPink.copy(alpha = 0f), shadowOf(EarPink).copy(alpha = 0.55f)))
+                // a few light fur wisps inside the ear
+                ticks(
+                    floatArrayOf(
+                        dir * 15f, -54f, dir * 20f, -62f,
+                        dir * 19f, -53f, dir * 23f, -63f,
+                        dir * 23f, -52f, dir * 26f, -62f,
+                    ),
+                    coat.light.copy(alpha = 0.85f), 1.1f,
+                )
+            }
+            outline(ear)
         }
-        fill(earInner(dir), EarPink.tint(0.1f).copy(alpha = 0.9f))
-        outline(ear)
     }
 }
 
 /** Head shape + fur pattern + muzzle. Face (eyes/nose/mouth) is drawn by [drawFace]. */
 internal fun Pen.drawHeadBase(coat: CoatLook) {
     val head = headPath()
+    // fluffy cheek tufts stick out behind the head
+    for (dir in floatArrayOf(-1f, 1f)) {
+        val tuft = path {
+            m(dir * 30f, -29f)
+            q(dir * 36f, -30f, dir * 38.5f, -25f)
+            q(dir * 35.5f, -24.5f, dir * 34f, -21.5f)
+            q(dir * 38f, -18.5f, dir * 35.5f, -14f)
+            q(dir * 30f, -14.5f, dir * 27f, -10f)
+            l(dir * 20f, -14f)
+            z()
+        }
+        shape(tuft, if (coat.pattern == CoatPattern.POINTS) coat.dark else coat.base, 0.9f)
+    }
     fill(head, coat.base)
     clip(head) {
         when (coat.pattern) {
             CoatPattern.TABBY -> {
-                for (x in floatArrayOf(-8f, 0f, 8f)) {
-                    val len = if (x == 0f) 13f else 9f
-                    strokePath(path { m(x, -58f); q(x * 0.9f, -58f + len * 0.5f, x * 0.8f, -58f + len) }, coat.dark, 2.6f)
-                }
+                taper(0f, -58f, 0f, -43f, 4.2f, 0f, coat.dark)
+                taper(-8f, -57.5f, -6.5f, -47f, 3.4f, 1f, coat.dark)
+                taper(8f, -57.5f, 6.5f, -47f, 3.4f, -1f, coat.dark)
                 for (dir in floatArrayOf(-1f, 1f)) {
-                    strokePath(path { m(dir * 36f, -38f); l(dir * 27f, -35f) }, coat.dark, 2.3f)
-                    strokePath(path { m(dir * 36f, -31f); l(dir * 26f, -29f) }, coat.dark, 2.3f)
-                    strokePath(path { m(dir * 36f, -24f); l(dir * 27f, -24f) }, coat.dark, 2.3f)
+                    taper(dir * 37f, -39f, dir * 25f, -35.5f, 3.6f, dir * 1.2f, coat.dark)
+                    taper(dir * 37f, -31.5f, dir * 25f, -29.5f, 3.4f, dir * 1.0f, coat.dark)
+                    taper(dir * 37f, -24f, dir * 26f, -24f, 3.0f, 0f, coat.dark)
                 }
             }
             CoatPattern.TUXEDO -> {
@@ -100,9 +136,19 @@ internal fun Pen.drawHeadBase(coat: CoatLook) {
             }
             CoatPattern.SOLID -> Unit
         }
-        // soft lower shading + top-left highlight
-        oval(0f, -1f, 42f, 15f, Color(0xFF3A1E2E).copy(alpha = 0.14f), ol = false)
-        oval(-15f, -50f, 10f, 3.6f, Color.White.copy(alpha = 0.28f), ol = false)
+        // volume: coloured light from the top left, shadow under the chin and on the right cheek
+        paint(head, brushV(-57f, -6f, glowOf(coat.base).copy(alpha = 0.36f), coat.base.copy(alpha = 0f), coat.base.copy(alpha = 0f), shadowOf(coat.base).copy(alpha = 0.5f)))
+        paint(head, brushH(-34f, 36f, coat.base.copy(alpha = 0f), coat.base.copy(alpha = 0f), shadowOf(coat.base).copy(alpha = 0.3f)))
+        ovalBrush(-14f, -46f, 21f, 14f, brushR(-14f, -46f, 21f, Color.White.copy(alpha = 0.34f), Color.White.copy(alpha = 0f)))
+        // fur: a few light flicks on the forehead and dark ones at the cheeks
+        ticks(
+            floatArrayOf(-9f, -51f, -12f, -45f, -3f, -53f, -5f, -47f, 6f, -53f, 4f, -47f, 13f, -51f, 10f, -45f),
+            glowOf(coat.base).copy(alpha = 0.5f), 1.0f,
+        )
+        ticks(
+            floatArrayOf(-30f, -16f, -25f, -12f, 30f, -16f, 25f, -12f, -22f, -9f, -17f, -8f, 22f, -9f, 17f, -8f),
+            shadowOf(coat.base).copy(alpha = 0.4f), 1.0f,
+        )
     }
     outline(head, 1.1f)
 }
@@ -120,6 +166,10 @@ internal fun Pen.drawFace(
     showMouth: Boolean = true,
     tongue: Boolean = false,
     open: Boolean = false,
+    /** -1..1: where the pupils look (side to side). */
+    gaze: Float = 0f,
+    /** Seconds, makes the whiskers sway a little. */
+    time: Float = 0f,
 ) {
     drawMuzzle(coat)
     for (dir in floatArrayOf(-1f, 1f)) oval(dir * 25f, -21f, 4.4f, 2.8f, Blush.copy(alpha = 0.30f), ol = false)
@@ -138,9 +188,15 @@ internal fun Pen.drawFace(
         } else {
             // big storybook eyes: coloured iris, dark pupil, two sparkles
             oval(ex, ey, 5.9f, 6.7f, coat.eye, ol = true, w = 1.0f)
-            oval(ex + dir * 0.3f, ey + 0.4f, 3.3f, 4.8f, Color(0xFF16101A), ol = false)
-            circle(ex - dir * 1.5f, ey - 2.4f, 1.8f, Color.White, ol = false)
-            circle(ex + dir * 1.6f, ey + 2.0f, 0.85f, Color.White, ol = false)
+            // iris: dark at the top (lid shadow), glowing at the bottom
+            ovalBrush(ex, ey, 5.7f, 6.5f, brushV(ey - 6.5f, ey + 6.5f, shadowOf(coat.eye).copy(alpha = 0.8f), coat.eye.copy(alpha = 0f), glowOf(coat.eye).copy(alpha = 0.55f)))
+            val gz = gaze * 1.3f
+            oval(ex + dir * 0.3f + gz, ey + 0.4f, 3.3f, 4.8f, Color(0xFF16101A), ol = false)
+            circle(ex - dir * 1.5f + gz * 0.6f, ey - 2.4f, 1.8f, Color.White, ol = false)
+            circle(ex + dir * 1.6f + gz * 0.6f, ey + 2.0f, 0.85f, Color.White, ol = false)
+            // heavy upper lid line with a little flick at the outer corner
+            strokePath(path { m(ex - 6.2f, ey - 1.6f); q(ex, ey - 9.2f, ex + 6.2f, ey - 1.6f) }, inkColor, 1.7f)
+            inkLine(ex + dir * 5.8f, ey - 2.4f, ex + dir * 8f, ey - 4.4f, 0.8f)
             if (headKind == "sleepy") {
                 val lid = path {
                     m(ex - 6f, ey - 8f); l(ex + 6f, ey - 8f); l(ex + 6f, ey - 0.4f)
@@ -156,6 +212,7 @@ internal fun Pen.drawFace(
         m(-3.2f, -24.2f); q(0f, -25.8f, 3.2f, -24.2f); q(2.2f, -21.4f, 0f, -20.4f); q(-2.2f, -21.4f, -3.2f, -24.2f); z()
     }
     shape(nose, NosePink, 0.7f)
+    if (sil == null) circle(-0.9f, -24.1f, 0.75f, Color.White.copy(alpha = 0.7f), ol = false)
     if (showMouth) {
         strokePath(path { m(0f, -20.2f); l(0f, -18.4f) }, inkColor, 0.9f)
         if (open) {
@@ -171,11 +228,13 @@ internal fun Pen.drawFace(
             }
         }
     }
-    val wc = inkColor.copy(alpha = 0.45f)
+    val dark = coat.base.red * 0.3f + coat.base.green * 0.59f + coat.base.blue * 0.11f < 0.24f
+    val wc = if (dark && sil == null) Color(0xFFE6DDF0).copy(alpha = 0.6f) else inkColor.copy(alpha = 0.45f)
     for (dir in floatArrayOf(-1f, 1f)) {
-        line(dir * 19f, -22f, dir * 38f, -25f, wc, 0.75f)
-        line(dir * 19f, -19.5f, dir * 39f, -19.5f, wc, 0.75f)
-        line(dir * 19f, -17f, dir * 37f, -14.5f, wc, 0.75f)
+        val sw = sin(time * 1.7f + dir) * 0.7f
+        strokePath(path { m(dir * 19f, -22f); q(dir * 30f, -26.5f + sw, dir * 40f, -26f + sw * 2f) }, wc, 0.75f)
+        strokePath(path { m(dir * 19f, -19.5f); q(dir * 30f, -20.5f + sw, dir * 41f, -19.5f + sw * 2f) }, wc, 0.75f)
+        strokePath(path { m(dir * 19f, -17f); q(dir * 30f, -15f + sw, dir * 39f, -12f + sw * 2f) }, wc, 0.75f)
     }
 }
 

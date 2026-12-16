@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -27,6 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.Favorite
@@ -52,6 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -65,6 +69,7 @@ import com.example.game.CatCatalog
 import com.example.game.CatEntity
 import com.example.game.PlayerProfile
 import com.example.game.Progression
+import com.example.game.RoomStyles
 import com.example.game.UiState
 import com.example.ui.components.CarrierIcon
 import com.example.ui.components.CatSprite
@@ -112,6 +117,8 @@ fun NestScreen(
     val musicEnabled by viewModel.audioEngine.musicEnabled.collectAsStateWithLifecycle()
     val sfxEnabled by viewModel.audioEngine.sfxEnabled.collectAsStateWithLifecycle()
     val nowPlaying by viewModel.audioEngine.nowPlaying.collectAsStateWithLifecycle()
+    val currentTrack by viewModel.audioEngine.currentTrackIndex.collectAsStateWithLifecycle()
+    val shuffle by viewModel.audioEngine.shuffleEnabled.collectAsStateWithLifecycle()
 
     var showGrimoire by remember { mutableStateOf(false) }
     var showDen by remember { mutableStateOf(false) }
@@ -119,6 +126,7 @@ fun NestScreen(
     var showStorage by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showDailyDialog by remember { mutableStateOf(false) }
+    var decorSlot by remember { mutableStateOf<Int?>(null) }
     var inspectedCat by remember { mutableStateOf<CatEntity?>(null) }
 
     Box(
@@ -174,6 +182,10 @@ fun NestScreen(
                     // the whole screen is the room; everything else floats on top of it
                     RoomPlayfield(
                         roomId = profile.roomId,
+                        wall = RoomStyles.activeWall(profile),
+                        floor = RoomStyles.activeFloor(profile),
+                        decor = profile.decor,
+                        onDecorTap = { decorSlot = it },
                         cats = roomCats,
                         eggs = eggs,
                         bedsOpen = bedsOpen,
@@ -340,15 +352,19 @@ fun NestScreen(
                     if (showDen) {
                         DenSheet(
                             profile = profile,
-                            onSelect = {
-                                viewModel.selectRoom(it)
-                                showDen = false
-                            },
-                            onOpenShop = {
-                                showDen = false
-                                showShop = true
-                            },
+                            onSelectRoom = { viewModel.selectRoom(it) },
+                            onSelectWall = { viewModel.selectWall(it) },
+                            onSelectFloor = { viewModel.selectFloor(it) },
                             onDismiss = { showDen = false },
+                        )
+                    }
+
+                    decorSlot?.let { slot ->
+                        DecorPicker(
+                            slot = slot,
+                            profile = profile,
+                            onPick = { viewModel.placeDecor(slot, it) },
+                            onDismiss = { decorSlot = null },
                         )
                     }
 
@@ -377,6 +393,11 @@ fun NestScreen(
                             musicEnabled = musicEnabled,
                             sfxEnabled = sfxEnabled,
                             nowPlaying = nowPlaying,
+                            trackNames = viewModel.audioEngine.trackNames,
+                            currentTrack = currentTrack,
+                            shuffle = shuffle,
+                            onSelectTrack = { viewModel.audioEngine.selectTrack(it) },
+                            onToggleShuffle = { viewModel.audioEngine.setShuffle(!shuffle) },
                             onToggleMusic = { viewModel.audioEngine.setMusicEnabled(!musicEnabled) },
                             onToggleSfx = { viewModel.audioEngine.setSfxEnabled(!sfxEnabled) },
                             onDismiss = { showSettings = false },
@@ -398,8 +419,15 @@ fun NestScreen(
                         exit = fadeOut() + scaleOut(targetScale = 0.9f),
                     ) {
                         hatchCelebration?.let { outcome ->
+                            val liveCat = allCats.firstOrNull { it.id == outcome.cat.id } ?: outcome.cat
                             HatchCelebrationDialog(
                                 outcome = outcome,
+                                favorited = liveCat.pinned,
+                                onFavorite = { viewModel.toggleCatPin(liveCat) },
+                                onSacrifice = {
+                                    viewModel.sacrificeCatToVoid(liveCat)
+                                    viewModel.dismissHatchCelebration()
+                                },
                                 onDismiss = { viewModel.dismissHatchCelebration() },
                             )
                         }
@@ -814,126 +842,196 @@ private fun CatInspectorDialog(
     }
 }
 
+/**
+ * The reveal screen: a spotlight on a pedestal, the three parts in circles, the set banner, and
+ * Sacrifice / Favorite / Keep it at the bottom.
+ */
 @Composable
 private fun HatchCelebrationDialog(
     outcome: HatchOutcome,
+    favorited: Boolean,
+    onFavorite: () -> Unit,
+    onSacrifice: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     BackHandler { onDismiss() }
     val cat = outcome.cat
     val species = CatCatalog.getCat(cat.bodyPart)
     val set = CatCatalog.getSet(species.setId)
+    val rarity = listOf(cat.headPart, cat.bodyPart, cat.tailPart).map { CatCatalog.getCat(it).rarity }.maxByOrNull { it.rank } ?: species.rarity
+    val title = when {
+        outcome.mutant -> "A MUTATION!"
+        outcome.isHybrid -> "You hatched a hybrid!"
+        outcome.isNewSpecies -> "NEW CAT FOUND!"
+        else -> "It hatched!"
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.65f))
-            .clickable(onClick = onDismiss)
-            .padding(12.dp),
-        contentAlignment = Alignment.Center,
+            .background(Color.Black)
+            .clickable(enabled = false, onClick = {}),
     ) {
-        SketchyCard(
-            modifier = Modifier
-                .widthIn(max = 420.dp)
-                .clickable(enabled = false, onClick = {}),
-            containerColor = ParchmentCream,
-            cornerRadius = 24.dp,
-            shadowOffset = 6.dp,
+        // the spotlight cone and the pedestal
+        androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width; val h = size.height
+            val cone = androidx.compose.ui.graphics.Path().apply {
+                moveTo(w * 0.40f, 0f); lineTo(w * 0.60f, 0f); lineTo(w * 0.86f, h * 0.60f); lineTo(w * 0.14f, h * 0.60f); close()
+            }
+            drawPath(cone, Brush.verticalGradient(listOf(rarity.color.copy(alpha = 0.55f), rarity.color.copy(alpha = 0.10f)), 0f, h * 0.6f))
+            drawOval(Color(0xFF1E1A1A), androidx.compose.ui.geometry.Offset(w * 0.04f, h * 0.43f), androidx.compose.ui.geometry.Size(w * 0.92f, h * 0.20f))
+            drawOval(Color.White, androidx.compose.ui.geometry.Offset(w * 0.17f, h * 0.465f), androidx.compose.ui.geometry.Size(w * 0.66f, h * 0.15f))
+            drawOval(Color(0xFFB0B0B0), androidx.compose.ui.geometry.Offset(w * 0.28f, h * 0.51f), androidx.compose.ui.geometry.Size(w * 0.44f, h * 0.05f))
+        }
+        Column(
+            modifier = Modifier.fillMaxSize().statusBarsPadding(),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()).padding(22.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(
-                    text = when {
-                        outcome.mutant -> "MUTATION!"
-                        outcome.isHybrid -> "HYBRID HATCHED!"
-                        outcome.isNewSpecies -> "NEW CAT FOUND!"
-                        else -> "IT HATCHED!"
-                    },
-                    style = MaterialTheme.typography.headlineMedium.copy(color = if (outcome.mutant) RarityEpic else InkBlack, fontWeight = FontWeight.Bold),
-                    textAlign = TextAlign.Center,
-                )
-                Text(
-                    text = if (cat.isPure) "${species.name} (${species.rarity.label})" else partsTitle(cat),
-                    style = MaterialTheme.typography.titleMedium.copy(color = InkCharcoal),
-                )
-
+            Spacer(Modifier.height(24.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.headlineMedium.copy(color = if (outcome.mutant) RarityEpic else GoldCompleted, fontWeight = FontWeight.Bold),
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(6.dp))
+            Box(modifier = Modifier.fillMaxWidth().weight(1.05f), contentAlignment = Alignment.BottomCenter) {
                 CatSprite(
                     speciesId = cat.speciesId,
-                    size = 140.dp,
+                    size = 250.dp,
                     headId = cat.headPart,
                     tailId = cat.tailPart,
+                    modifier = Modifier.padding(bottom = 30.dp),
                 )
-
-                PartChips(cat)
-
-                if (cat.isPure) {
-                    Text(
-                        text = "${set.name} set",
-                        style = MaterialTheme.typography.labelLarge.copy(color = InkCharcoal, fontWeight = FontWeight.Bold),
-                    )
-                    Text(
-                        text = species.flavor,
-                        style = MaterialTheme.typography.bodyMedium.copy(color = InkCharcoal),
-                        textAlign = TextAlign.Center,
-                    )
-                } else {
-                    Text(
-                        text = "Only a cat with the same head, body and tail counts for your Grimoire. Keep breeding to complete a set!",
-                        style = MaterialTheme.typography.bodyMedium.copy(color = InkCharcoal),
-                        textAlign = TextAlign.Center,
-                    )
+            }
+            // the three parts
+            Surface(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                shape = RoundedCornerShape(36.dp),
+                color = Color(0xFF3A3322).copy(alpha = 0.9f),
+                border = BorderStroke(2.dp, Color(0xFF8A7440)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    PartCircle("Head", cat.headPart, cat.speciesId, cat.headPart, cat.tailPart, 0)
+                    PartCircle("Body", cat.bodyPart, cat.speciesId, cat.headPart, cat.tailPart, 1)
+                    PartCircle("Tail", cat.tailPart, cat.speciesId, cat.headPart, cat.tailPart, 2)
                 }
-
-                if (outcome.isNewSpecies) {
-                    Surface(
-                        color = MintRibbonActive,
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(2.dp, InkBlack),
+            }
+            Spacer(Modifier.height(6.dp))
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = rarity.color.copy(alpha = 0.9f),
+                border = BorderStroke(2.dp, Color.Black),
+            ) {
+                Text(
+                    text = if (cat.isPure) "${set.name} - ${rarity.label}" else "Hybrid - ${rarity.label}",
+                    style = MaterialTheme.typography.labelLarge.copy(color = Color.White, fontWeight = FontWeight.Bold),
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = if (cat.isPure) "You hatched a ${species.name}!" else "You hatched a ${partsTitle(cat)}!",
+                style = MaterialTheme.typography.titleLarge.copy(color = Color.White, fontWeight = FontWeight.Bold),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+            Text(
+                text = if (cat.isPure) species.flavor else "Only a cat with the same head, body and tail counts for your Grimoire. Keep breeding to complete a set!",
+                style = MaterialTheme.typography.bodyMedium.copy(color = Color(0xFFBFBAB0)),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+            )
+            if (outcome.isNewSpecies) {
+                Text("Added to your Cat Grimoire!", style = MaterialTheme.typography.labelLarge.copy(color = MintRibbonInactive, fontWeight = FontWeight.Bold))
+            }
+            if (outcome.newlyCompletedSetIds.isNotEmpty()) {
+                val names = outcome.newlyCompletedSetIds.joinToString(", ") { CatCatalog.getSet(it).name }
+                Text(
+                    "SET COMPLETE: $names! +${outcome.bonusYarn} yarn",
+                    style = MaterialTheme.typography.labelLarge.copy(color = GoldCompleted, fontWeight = FontWeight.Bold),
+                    textAlign = TextAlign.Center,
+                )
+            }
+            Spacer(Modifier.weight(0.45f))
+            // bottom bar
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = Color.White,
+                shape = RoundedCornerShape(topStart = 60.dp, topEnd = 60.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 22.dp, end = 22.dp, top = 18.dp, bottom = 16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Bottom,
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.clickable(enabled = !cat.pinned && !favorited, onClick = onSacrifice).testTag("yeet_void_button"),
                     ) {
-                        Text(
-                            text = "Added to your Cat Grimoire!",
-                            style = MaterialTheme.typography.labelLarge.copy(color = InkBlack),
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            textAlign = TextAlign.Center,
-                        )
+                        VoidHoleSprite(size = 76.dp)
+                        Text("Sacrifice?", style = MaterialTheme.typography.titleMedium.copy(color = if (favorited) Color.Gray else InkBlack, fontWeight = FontWeight.Bold))
                     }
-                }
-
-                if (outcome.newlyCompletedSetIds.isNotEmpty()) {
-                    Surface(
-                        color = GoldCompleted,
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(2.dp, InkBlack),
-                    ) {
-                        val names = outcome.newlyCompletedSetIds.joinToString(", ") { CatCatalog.getSet(it).name }
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.Bottom) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable(onClick = onFavorite)) {
+                            Box(
+                                modifier = Modifier.size(62.dp).clip(CircleShape).background(Color(0xFFE6E6E6)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = if (favorited) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                    contentDescription = "Favorite",
+                                    tint = if (favorited) RarityCursed else InkBlack,
+                                    modifier = Modifier.size(34.dp),
+                                )
+                            }
+                            Text("Favorite?", style = MaterialTheme.typography.titleMedium.copy(color = InkBlack, fontWeight = FontWeight.Bold))
+                        }
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.clickable(onClick = onDismiss).testTag("hatch_awesome_button"),
                         ) {
-                            Text(
-                                text = "SET COMPLETE: $names! +${outcome.bonusYarn}",
-                                style = MaterialTheme.typography.labelLarge.copy(color = InkBlack, fontWeight = FontWeight.Bold),
-                                textAlign = TextAlign.Center,
-                            )
-                            YarnIcon()
+                            Box(
+                                modifier = Modifier.size(74.dp).clip(CircleShape).background(MintRibbonInactive).border(3.dp, InkBlack, CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Keep it", tint = InkBlack, modifier = Modifier.size(40.dp))
+                            }
+                            Text("Keep it!", style = MaterialTheme.typography.titleMedium.copy(color = InkBlack, fontWeight = FontWeight.Bold))
                         }
                     }
                 }
-
-                Button(
-                    onClick = onDismiss,
-                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("hatch_awesome_button"),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MintRibbonInactive, contentColor = InkBlack),
-                    border = BorderStroke(2.dp, InkBlack),
-                ) {
-                    Text("Welcome to the room!", fontWeight = FontWeight.Bold)
-                }
             }
         }
+    }
+}
+
+/** A round badge showing one part of the cat (what it is, and which species it came from). */
+@Composable
+private fun PartCircle(label: String, partId: String, bodyId: String, headId: String, tailId: String, which: Int) {
+    val sp = CatCatalog.getCat(partId)
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            modifier = Modifier.size(70.dp).clip(CircleShape).background(Color.White).border(3.dp, RarityCursed, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            // the whole cat of that species, zoomed in on the part
+            CatSprite(
+                speciesId = partId,
+                size = 120.dp,
+                animate = false,
+                showShadow = false,
+                showHalo = false,
+                modifier = Modifier.graphicsLayer {
+                    scaleX = 0.9f; scaleY = 0.9f
+                    translationX = when (which) { 0 -> 10f; 1 -> 0f; else -> -14f }
+                    translationY = when (which) { 0 -> 8f; 1 -> 6f; else -> 10f }
+                },
+            )
+        }
+        Text(sp.name, style = MaterialTheme.typography.labelSmall.copy(color = sp.rarity.color, fontWeight = FontWeight.Bold), maxLines = 1)
+        Text(label, style = MaterialTheme.typography.labelSmall.copy(color = Color(0xFFBFBAB0), fontSize = 9.sp))
     }
 }

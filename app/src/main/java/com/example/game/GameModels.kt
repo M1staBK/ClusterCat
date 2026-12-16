@@ -22,6 +22,11 @@ data class PlayerProfile(
     val roomId: String = RoomVariants.DEFAULT_ID,
     /** Room variants bought with fish or unlocked by playing in their season. They stay forever. */
     val unlockedRooms: List<String> = emptyList(),
+    /** Own wall and floor picks. Empty means "the one that belongs to the room theme". */
+    val wallId: String = "",
+    val floorId: String = "",
+    /** What stands in the three decoration spots: left, right, wall. Empty = nothing. */
+    val decor: List<String> = listOf("", "", ""),
 )
 
 /**
@@ -68,6 +73,9 @@ data class EggEntity(
 ) {
     val headPart: String get() = headId.ifEmpty { speciesId }
     val tailPart: String get() = tailId.ifEmpty { speciesId }
+
+    /** The egg is as rare as the parts inside it. */
+    val rarity: MutationRarity get() = CatGenetics.eggRarity(headPart, speciesId, tailPart)
 }
 
 sealed interface UiState<out T> {

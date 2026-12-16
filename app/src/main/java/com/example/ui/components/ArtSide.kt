@@ -3,12 +3,17 @@ package com.example.ui.components
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import com.example.game.CoatPattern
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.acos
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
@@ -35,6 +40,8 @@ internal class CatAnim(
     /** 0 = open eyes, 1 = closed. */
     val blink: Float = 0f,
     val tongue: Boolean = false,
+    /** Batting at a toy: bouncy play-bow with a fast tail. */
+    val playing: Boolean = false,
 )
 
 private val BellyShade = Color(0xFF3A1E2E)
@@ -55,53 +62,93 @@ private fun legColor(coat: CoatLook): Color = when (coat.pattern) {
     else -> coat.base
 }
 
-/** One leg: hip -> foot, a tube with a paw on the end. */
-private fun Pen.leg(hx: Float, hy: Float, angleDeg: Float, length: Float, lift: Float, color: Color) {
-    val a = angleDeg * (PI.toFloat() / 180f)
-    val fx = hx + sin(a) * length
-    val fy = hy + cos(a) * length - lift
-    val p = path { m(hx, hy); l(fx, fy) }
-    tube(p, color, 8.6f)
+private const val LEG_UPPER = 13f
+private const val LEG_LOWER = 12f
+private const val HIP_Y = 16f
+private const val STAND_REACH = 23.5f
+
+/**
+ * Two-bone leg: hip -> knee -> foot. [bendDir] is +1 when the knee points forward (hind legs) and
+ * -1 when it points back (the front elbow). The foot target is clamped to what the bones can reach.
+ */
+private fun Pen.leg(hx: Float, fx0: Float, fy0: Float, bendDir: Float, color: Color, upper: Float = LEG_UPPER, lower: Float = LEG_LOWER) {
+    var dx = fx0 - hx
+    var dy = fy0 - HIP_Y
+    var dist = len(dx, dy)
+    val maxD = upper + lower - 0.3f
+    if (dist > maxD) { dx *= maxD / dist; dy *= maxD / dist; dist = maxD }
+    dist = dist.coerceAtLeast(abs(upper - lower) + 0.6f)
+    val fx = hx + dx
+    val fy = HIP_Y + dy
+    val base = atan2(dy, dx)
+    val g = acos(((upper * upper + dist * dist - lower * lower) / (2f * upper * dist)).coerceIn(-1f, 1f))
+    val ang = base - bendDir * g
+    val kx = hx + cos(ang) * upper
+    val ky = HIP_Y + sin(ang) * upper
+
+    val up = path { m(hx, HIP_Y); l(kx, ky) }
+    val lo = path { m(kx, ky); l(fx, fy) }
+    val wUp = 9.4f
+    val wLo = 7.3f
+    // all ink first, then all fur, so the knee has no seam
+    d.drawPath(up, inkColor, style = Stroke(width = wUp * s + ink * 2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    d.drawPath(lo, inkColor, style = Stroke(width = wLo * s + ink * 2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    d.drawPath(up, sil ?: color, style = Stroke(width = wUp * s, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    d.drawPath(lo, sil ?: color, style = Stroke(width = wLo * s, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    if (sil == null) {
+        // light on the left of the leg, shade on the right, shade where the body overhangs
+        val hl = path { m(hx - 1.9f, HIP_Y); l(kx - 1.9f, ky); l(fx - 1.5f, fy) }
+        val sh = path { m(hx + 2.5f, HIP_Y); l(kx + 2.5f, ky); l(fx + 2f, fy) }
+        d.drawPath(hl, glowOf(color).copy(alpha = 0.4f), style = Stroke(width = 1.6f * s, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        d.drawPath(sh, shadowOf(color).copy(alpha = 0.42f), style = Stroke(width = 2.2f * s, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        val ao = path { m(kx, ky - 2f); l(kx, ky + 1.5f) }
+        d.drawPath(ao, shadowOf(color).copy(alpha = 0.22f), style = Stroke(width = 6.5f * s, cap = StrokeCap.Round))
+    }
     // paw
-    oval(fx + 1.2f, fy + 0.6f, 6.4f, 3.7f, color.tint(0.12f), ol = true, w = 0.9f)
+    oval(fx + 1.4f, fy + 0.7f, 6.6f, 3.9f, color.tint(0.1f), ol = true, w = 0.9f)
+    if (sil == null) {
+        oval(fx + 0.4f, fy - 0.5f, 3.6f, 1.2f, Color.White.copy(alpha = 0.28f), ol = false)
+        inkLine(fx + 0.2f, fy + 1.6f, fx + 0.2f, fy + 3.9f, 0.5f)
+        inkLine(fx + 2.8f, fy + 1.7f, fx + 3.0f, fy + 3.9f, 0.5f)
+    }
 }
 
 private fun Pen.drawLegs(coat: CoatLook, anim: CatAnim, far: Boolean) {
     if (anim.rest) return
     val base = legColor(coat)
-    val c = if (far) base.shade(0.16f) else base
+    val c = if (far) base.shade(0.2f) else base
     val sx = if (far) -7f else 0f
     val tt = anim.time
-    val ang: FloatArray
-    val lift: FloatArray
-    val len: Float
+    val frontHip = 27f + sx
+    val rearHip = -31f + sx
+    val two = 2f * PI.toFloat()
     if (anim.held) {
-        len = 28f
         val sw = sin(tt * 7f) * 12f
-        ang = if (far) floatArrayOf(-sw * 0.6f + 6f, sw * 0.6f - 4f) else floatArrayOf(sw, -sw)
-        lift = floatArrayOf(0f, 0f)
-        legPair(c, sx, ang, lift, len)
+        val a = if (far) floatArrayOf(-sw * 0.6f + 6f, sw * 0.6f - 4f) else floatArrayOf(sw, -sw)
+        val r = 27.5f
+        val rad = PI.toFloat() / 180f
+        leg(frontHip, frontHip + sin(a[0] * rad) * r, HIP_Y + cos(a[0] * rad) * r, -1f, c, 14.5f, 14f)
+        leg(rearHip, rearHip + sin(a[1] * rad) * r, HIP_Y + cos(a[1] * rad) * r, 1f, c, 14.5f, 14f)
         return
     }
-    len = 22f
+    if (anim.playing) {
+        val bat = sin(tt * 9f + (if (far) 1.6f else 0f))
+        // front paws bat forward and up, hind legs stay planted
+        leg(frontHip, frontHip + 8f + bat * 4f, HIP_Y + 17f - max(0f, bat) * 6f, -1f, c)
+        leg(rearHip, rearHip + (if (far) -1.2f else 0.8f), HIP_Y + STAND_REACH, 1f, c)
+        return
+    }
     if (anim.moving) {
-        val a = 2f * PI.toFloat() * anim.phase
+        val a = two * anim.phase
         // diagonal trot: near-front + far-rear together, far-front + near-rear together
         val front = if (far) a + PI.toFloat() else a
         val rear = if (far) a else a + PI.toFloat()
-        ang = floatArrayOf(sin(front) * 30f, sin(rear) * 30f)
-        lift = floatArrayOf(max(0f, cos(front)) * 5f, max(0f, cos(rear)) * 5f)
+        leg(frontHip, frontHip + sin(front) * 9f, HIP_Y + STAND_REACH - max(0f, cos(front)) * 6f, -1f, c)
+        leg(rearHip, rearHip + sin(rear) * 9f, HIP_Y + STAND_REACH - max(0f, cos(rear)) * 6f, 1f, c)
     } else {
-        ang = floatArrayOf(if (far) 3f else -2f, if (far) -3f else 2f)
-        lift = floatArrayOf(0f, 0f)
+        leg(frontHip, frontHip + (if (far) 1.2f else -0.8f), HIP_Y + STAND_REACH, -1f, c)
+        leg(rearHip, rearHip + (if (far) -1.2f else 0.8f), HIP_Y + STAND_REACH, 1f, c)
     }
-    legPair(c, sx, ang, lift, len)
-}
-
-private fun Pen.legPair(c: Color, sx: Float, ang: FloatArray, lift: FloatArray, len: Float) {
-    // front leg then rear leg; hips sit inside the body, which is drawn over them
-    leg(29f + sx, 10f, ang[0], len, lift[0], c)
-    leg(-33f + sx, 10f, ang[1], len, lift[1], c)
 }
 
 // ---------------------------------------------------------------- body layers
@@ -147,13 +194,13 @@ private fun Pen.drawSideFur(coat: CoatLook, bp: Path) {
     clip(bp) {
         when (coat.pattern) {
             CoatPattern.TABBY -> {
-                for (i in 0 until 8) {
-                    val x = -44f + i * 11.5f
-                    strokePath(path { m(x, -18f); q(x + 2f, -8f, x - 3f, 1f + (i % 3) * 2.5f) }, coat.dark, 3f)
+                for (i in 0 until 9) {
+                    val x = -46f + i * 11f
+                    taper(x, -26f, x - 3.5f, 1f + (i % 3) * 3.5f, 4.4f, 1.6f, coat.dark)
                 }
                 for (i in 0 until 3) {
                     val y = 2f + i * 6f
-                    strokePath(path { m(-52f, y); q(-48f, y - 1f, -44f, y + 1.5f) }, coat.dark, 2.4f)
+                    taper(-53f, y, -44f, y + 1.5f, 3.2f, 0f, coat.dark)
                 }
             }
             CoatPattern.TUXEDO -> {
@@ -183,7 +230,68 @@ private fun Pen.drawSideFur(coat: CoatLook, bp: Path) {
         }
         // soft underside shade + back highlight
         oval(0f, 30f, 56f, 13f, BellyShade.copy(alpha = 0.16f), ol = false)
-        oval(-6f, -13f, 30f, 3.2f, Color.White.copy(alpha = 0.3f), ol = false)
+        oval(-6f, -13f, 30f, 3.2f, Color.White.copy(alpha = 0.1f), ol = false)
+        // fur: dark flicks along the belly, light ones along the back
+        if (sil == null) {
+            val belly = FloatArray(48)
+            val back = FloatArray(40)
+            for (i in 0 until 12) {
+                val x = -44f + i * 8.3f + rnd(i) * 3f
+                val y = 19f + rnd(i + 20) * 3f
+                belly[i * 4] = x; belly[i * 4 + 1] = y; belly[i * 4 + 2] = x - 2.4f; belly[i * 4 + 3] = y + 5.5f
+            }
+            for (i in 0 until 10) {
+                val x = -42f + i * 8.2f + rnd(i + 40) * 2f
+                val y = -22f + rnd(i + 60) * 2f
+                back[i * 4] = x; back[i * 4 + 1] = y; back[i * 4 + 2] = x - 3f; back[i * 4 + 3] = y + 5f
+            }
+            ticks(belly, shadowOf(coat.base).copy(alpha = 0.32f), 1.0f)
+            ticks(back, glowOf(coat.base).copy(alpha = 0.5f), 1.0f)
+        }
+    }
+}
+
+/** Outfit kinds that leave the fur showing (so fur shading and tufts make sense). */
+private fun furShows(kind: String): Boolean =
+    kind == "none" || kind == "plain" || kind == "collar" || kind == "cape" || kind == "cloak" || kind == "royalcape"
+
+/** Fluffy tufts along the belly, drawn behind the body between the legs. */
+private fun Pen.drawBellyFluff(coat: CoatLook) {
+    if (sil != null) return
+    val c = if (coat.pattern == CoatPattern.TUXEDO) coat.light else coat.base.tint(0.14f)
+    val tufts = path {
+        m(-24f, 24f)
+        l(-22f, 28.6f); l(-19.2f, 25.2f)
+        l(-16f, 29.4f); l(-13f, 25.8f)
+        l(-9f, 30f); l(-6f, 26f)
+        l(-2f, 29.6f); l(1f, 26f)
+        l(5f, 29f); l(8f, 25.2f)
+        l(11f, 28f); l(13f, 24.5f)
+        z()
+    }
+    shape(tufts, c, 0.45f)
+}
+
+/** Light from the top left: coloured highlight above, shadow below, bounce light on the lower right. */
+private fun Pen.drawSideVolume(baseC: Color, bp: Path, withForm: Boolean, coat: CoatLook) {
+    if (sil != null) return
+    clip(bp) {
+        d.drawPath(bp, brushV(-25f, 28f, glowOf(baseC).copy(alpha = 0.36f), baseC.copy(alpha = 0f), baseC.copy(alpha = 0f), shadowOf(baseC).copy(alpha = 0.52f)))
+        d.drawPath(bp, brushH(-52f, 52f, glowOf(baseC).copy(alpha = 0.08f), baseC.copy(alpha = 0f), shadowOf(baseC).copy(alpha = 0.26f)))
+        // bounce light on the lower right edge
+        d.drawPath(
+            bp,
+            brushL(-20f, -12f, 44f, 28f, baseC.copy(alpha = 0f), baseC.copy(alpha = 0f), glowOf(baseC).copy(alpha = 0.3f)),
+            style = Stroke(width = 5f * s),
+        )
+        if (withForm) {
+            // haunch and shoulder: a soft shape and a shadow line each, so the body reads as muscle not sausage
+            ovalBrush(-36f, 4f, 13f, 17f, brushR(-39f, -3f, 17f, Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0f)))
+            ovalBrush(30f, 4f, 11f, 16f, brushR(27f, -3f, 15f, Color.White.copy(alpha = 0.13f), Color.White.copy(alpha = 0f)))
+            val sc = shadowOf(coat.base).copy(alpha = 0.2f)
+            strokePath(path { m(-41f, -12f); c(-30f, -8f, -22f, 6f, -26f, 23f) }, sc, 1.5f)
+            strokePath(path { m(19f, -15f); c(29f, -9f, 30f, 8f, 24f, 22f) }, sc, 1.4f)
+        }
     }
 }
 
@@ -292,14 +400,34 @@ internal fun DrawScope.drawCatSide(
     val pen = Pen(this, ox, oy, s, sil)
     val coat = look.coat
     val t = anim.time
+    val two = 2f * PI.toFloat()
+    // 1 in the middle of a stride, 0 when a foot strikes the ground
+    val stride = abs(sin(two * anim.phase))
+    val hop = if (anim.playing) abs(sin(t * 6.2f)) else 0f
     val bob = when {
         anim.held -> 0f
-        anim.moving -> -abs(sin(2f * PI.toFloat() * anim.phase)) * 2.6f
+        anim.playing -> -hop * 4.5f
+        anim.moving -> -stride * 2.8f
         anim.rest -> 0f
         else -> sin(t * 2.1f) * 0.5f
     }
-    val tailSwing = if (anim.sleeping) sin(t * 0.9f) * 3f else if (anim.moving) sin(t * 6f) * 7f else sin(t * 2.3f) * 9f
-    val tilt = if (anim.held) -9f else if (anim.moving) sin(2f * PI.toFloat() * anim.phase) * 1.6f else 0f
+    // the tail follows the body with two overlapping waves, so it never swings like a metronome
+    val tailSwing = when {
+        anim.sleeping -> sin(t * 0.9f) * 3f - 4f
+        anim.playing -> sin(t * 12f) * 16f + 14f
+        anim.moving -> 9f + sin(t * 5.2f) * 6f + sin(t * 8.3f + 1f) * 2.5f
+        anim.rest -> sin(t * 1.6f) * 6f - 6f
+        anim.held -> -14f + sin(t * 5f) * 5f
+        else -> sin(t * 2.3f) * 8f + sin(t * 3.9f + 1.3f) * 3.5f
+    }
+    val tilt = when {
+        anim.held -> -9f
+        anim.playing -> 7f + sin(t * 6.2f) * 3f
+        anim.moving -> sin(two * anim.phase) * 1.6f + 1.2f
+        else -> 0f
+    }
+    val breatheAmp = if (anim.sleeping) 0.03f else if (anim.rest) 0.022f else 0.018f
+    val breathe = sin(t * (if (anim.sleeping) 1.5f else 2.1f)) * breatheAmp
 
     rotate(degrees = tilt, pivot = pen.pt(0f, 24f)) {
         with(pen) {
@@ -317,11 +445,22 @@ internal fun DrawScope.drawCatSide(
                 drawLegs(coat, anim, far = true)
                 drawLegs(coat, anim, far = false)
 
+                val furVisible = furShows(look.bodyKind)
+                if (furVisible && !anim.rest) drawBellyFluff(coat)
+
                 val body = sideBodyPath()
-                val squash = if (anim.rest) 0.84f else 1f + sin(t * 2.1f) * 0.012f
-                scale(scaleX = 1f, scaleY = squash, pivot = pt(0f, 24f)) {
+                var sy = if (anim.rest) 0.84f + breathe else 1f + breathe
+                var sx = 1f - breathe * 0.5f
+                if (anim.moving) {
+                    // squash when a foot strikes, stretch in the air
+                    val k = 0.03f * (1f - stride)
+                    sy -= k; sx += k * 0.8f
+                }
+                if (anim.held) { sy = 1.06f; sx = 0.965f }
+                scale(scaleX = sx, scaleY = sy, pivot = pt(0f, 24f)) {
                     drawSideFur(coat, body)
                     drawSideOutfit(look.bodyKind, look.bodyPrimary, look.bodyAccent, coat, body)
+                    drawSideVolume(if (furVisible) coat.base else look.bodyPrimary, body, furVisible && !anim.rest, coat)
                     outline(body, 1.1f)
                 }
                 if (anim.rest) {
@@ -331,19 +470,38 @@ internal fun DrawScope.drawCatSide(
                 }
                 drawSideCollar(look.bodyKind, look.bodyPrimary, look.bodyAccent)
 
+                // the head casts a soft shadow on the shoulder
+                if (sil == null) {
+                    clip(body) { ovalBrush(33f, 4f, 20f, 13f, brushR(33f, 4f, 20f, shadowOf(coat.base).copy(alpha = 0.5f), shadowOf(coat.base).copy(alpha = 0f))) }
+                }
+
                 // head: same art as the portraits, scaled down and set on the shoulders
                 val hs = 0.92f
-                val headDy = when {
+                var headDy = when {
                     anim.sleeping -> 12f
                     anim.rest -> 8f
                     anim.held -> 3f
+                    anim.playing -> 9f
                     else -> 4f
                 }
-                val headDx = 37f
-                val headTilt = if (anim.sleeping) 10f else if (anim.held) -4f else sin(t * 1.3f) * 1.5f
+                // the head lags a little behind the body, so walking feels loose
+                if (anim.moving) headDy += sin(two * anim.phase * 2f - 1.2f) * 0.9f
+                val headDx = if (anim.playing) 39f else 37f
+                val headTilt = when {
+                    anim.sleeping -> 10f
+                    anim.held -> -4f
+                    anim.playing -> sin(t * 6.2f) * 6f + 4f
+                    anim.moving -> -sin(two * anim.phase) * 2.2f
+                    else -> sin(t * 1.3f) * 1.5f
+                }
+                val gaze = when {
+                    anim.held -> 0f
+                    anim.moving || anim.playing -> 0.7f
+                    else -> sin(t * 0.6f) * 0.8f
+                }
                 val hp = Pen(this@drawCatSide, ox + headDx * s, oy + headDy * s, s * hs, sil, 1.9f / hs)
                 rotate(degrees = headTilt, pivot = hp.pt(0f, -6f)) {
-                    hp.drawHead(look.forHead(), if (anim.sleeping) 1f else anim.blink, anim.tongue || anim.held, anim.held, anim.time)
+                    hp.drawHead(look.forHead(), if (anim.sleeping) 1f else anim.blink, anim.tongue || anim.held, anim.held, anim.time, gaze)
                 }
                 if (anim.sleeping && sil == null) {
                     for (k in 0 until 3) {

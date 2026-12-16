@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
@@ -22,7 +23,7 @@ import kotlin.random.Random
 
 /**
  * 100% original, copyright-free procedural music (see [SongSynth]) plus the feline SFX.
- * A shuffled playlist of full songs: lo-fi, liquid drum & bass, chill house and dreamy boom-bap.
+ * A playlist of full songs in twelve different styles (see [TrackLibrary]); shuffled or one looping.
  */
 class LiquidDnbEngine {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -40,6 +41,18 @@ class LiquidDnbEngine {
 
     private val sampleRate = 22050 // Warm lo-fi/liquid friendly & super light on older CPUs
 
+    /** Names of all songs, in the order [selectTrack] uses. */
+    val trackNames: List<String> = TrackLibrary.tracks.map { it.name }
+
+    private val _currentTrackIndex = MutableStateFlow(-1)
+    val currentTrackIndex: StateFlow<Int> = _currentTrackIndex.asStateFlow()
+
+    private val _shuffleEnabled = MutableStateFlow(true)
+    val shuffleEnabled: StateFlow<Boolean> = _shuffleEnabled.asStateFlow()
+
+    /** Track the player asked for; -1 when there is no pending request. */
+    private val requestedTrack = AtomicInteger(-1)
+
     fun setMusicEnabled(enabled: Boolean) {
         _musicEnabled.value = enabled
         if (enabled && isLifecycleResumed) {
@@ -51,6 +64,24 @@ class LiquidDnbEngine {
 
     fun setSfxEnabled(enabled: Boolean) {
         _sfxEnabled.value = enabled
+    }
+
+    /** Plays this song now and keeps looping it (shuffle is switched off). */
+    fun selectTrack(index: Int) {
+        if (trackNames.isEmpty()) return
+        val i = index.coerceIn(0, trackNames.lastIndex)
+        _shuffleEnabled.value = false
+        requestedTrack.set(i)
+        if (!_musicEnabled.value) {
+            setMusicEnabled(true)
+        } else {
+            startMusicIfNeeded()
+        }
+    }
+
+    /** On: songs play in a shuffled playlist. Off: the current song loops. */
+    fun setShuffle(on: Boolean) {
+        _shuffleEnabled.value = on
     }
 
     fun onLifecycleResume() {
@@ -97,23 +128,47 @@ class LiquidDnbEngine {
 
                 track.play()
 
-                // A playlist of original songs, each with its own tempo, key, chords, drums and tune.
-                // The order is shuffled on every launch and never repeats the same song back to back.
-                var order = TrackLibrary.tracks.shuffled()
+                val count = TrackLibrary.tracks.size
+                var order = (0 until count).shuffled()
                 var next = 0
-                var lastName = ""
+                var current = _currentTrackIndex.value
+                var first = true
                 while (isActive && _musicEnabled.value && isLifecycleResumed) {
-                    if (next >= order.size) {
-                        order = TrackLibrary.tracks.shuffled()
-                        if (order.size > 1 && order.first().name == lastName) order = order.drop(1) + order.first()
-                        next = 0
+                    // which song comes next?
+                    val asked = requestedTrack.getAndSet(-1)
+                    var switchedByRequest = false
+                    val idx: Int
+                    if (asked >= 0) {
+                        idx = asked
+                        switchedByRequest = true
+                    } else if (!_shuffleEnabled.value && current >= 0) {
+                        idx = current // loop the chosen song
+                    } else {
+                        if (next >= order.size) {
+                            order = (0 until count).shuffled()
+                            if (order.size > 1 && order.first() == current) order = order.drop(1) + order.first()
+                            next = 0
+                        }
+                        idx = order[next++]
                     }
-                    val spec = order[next++]
-                    lastName = spec.name
+                    current = idx
+                    _currentTrackIndex.value = idx
+                    val spec = TrackLibrary.tracks[idx]
                     _nowPlaying.value = spec.name
+                    if (switchedByRequest && !first) {
+                        // throw away what is still buffered so the new song starts right away
+                        try {
+                            track.pause()
+                            track.flush()
+                            track.play()
+                        } catch (_: Throwable) {
+                        }
+                    }
+                    first = false
                     val synth = SongSynth(spec, sampleRate)
                     val buffer = ShortArray(synth.maxStepSamples)
                     while (isActive && _musicEnabled.value && isLifecycleResumed && !synth.done) {
+                        if (requestedTrack.get() >= 0) break // a new song was picked
                         val n = synth.renderStep(buffer)
                         val written = track.write(buffer, 0, n)
                         if (written < 0) delay(50)

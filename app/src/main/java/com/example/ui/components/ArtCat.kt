@@ -22,11 +22,11 @@ internal fun DrawScope.drawCatArt(
 ) = drawCatSide(look, ox, oy, s, anim, sil)
 
 /** Head only (used for set portraits and by the side-on cat). */
-internal fun Pen.drawHead(look: CatLook, blink: Float, tongue: Boolean = false, open: Boolean = false, time: Float = 0f) {
+internal fun Pen.drawHead(look: CatLook, blink: Float, tongue: Boolean = false, open: Boolean = false, time: Float = 0f, gaze: Float = 0f) {
     drawHeadBack(look.headKind, look.headPrimary, look.headAccent)
     if (look.headKind !in EarCoveringKinds) drawEars(look.coat, time)
     drawHeadBase(look.coat)
-    drawFace(look.coat, look.headKind, blink, tongue = tongue, open = open)
+    drawFace(look.coat, look.headKind, blink, tongue = tongue, open = open, gaze = gaze, time = time)
     drawHeadGear(look.headKind, look.headPrimary, look.headAccent, look.coat)
 }
 

@@ -49,17 +49,17 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.R
 import com.example.game.CatCatalog
 import com.example.game.CatEntity
 import com.example.game.EggEntity
 import com.example.game.Progression
+import com.example.game.FloorStyle
 import com.example.game.RoomVariants
+import com.example.game.WallStyle
 import com.example.ui.components.CatPose
 import com.example.ui.components.CatSprite
 import com.example.ui.components.EggSprite
@@ -93,11 +93,11 @@ private val BED_U = floatArrayOf(0.498f, 0.262f, 0.740f, 0.491f)
 private val BED_V = floatArrayOf(0.579f, 0.725f, 0.722f, 0.943f)
 
 /** The storage crate painted into the back-right corner of every room. */
-private const val CRATE_U = 0.790f
-private const val CRATE_V = 0.448f
+private const val CRATE_U = 0.600f
+private const val CRATE_V = 0.497f
 
-private fun floorLeft(v: Float) = max(0.0f, 0.245f - (v - 0.46f) / 0.51f * 0.245f) + 0.05f
-private fun floorRight(v: Float) = min(1.0f, 0.88f + (v - 0.46f) / 0.51f * 0.12f) - 0.05f
+private fun floorLeft(v: Float) = 0.07f
+private fun floorRight(v: Float) = 0.93f
 private fun vOf(fy: Float) = V_BACK + fy.coerceIn(0f, 1f) * (V_FRONT - V_BACK)
 private fun uOf(fx: Float, v: Float) = floorLeft(v) + fx.coerceIn(0f, 1f) * (floorRight(v) - floorLeft(v))
 private fun fyOf(v: Float) = ((v - V_BACK) / (V_FRONT - V_BACK)).coerceIn(0f, 1f)
@@ -119,6 +119,8 @@ private class FieldGeom {
     var scale = 1f
     var offX = 0f
     var offY = 0f
+    /** Where cats can go to play: (u, v) in front of each playable decoration. */
+    var playSpots: List<Pair<Float, Float>> = emptyList()
 
     fun update(width: Float, height: Float) {
         w = width
@@ -147,14 +149,24 @@ private class Mover(u0: Float, v0: Float, seed: Int) {
     var sortKey = v0
     var targetU = u0
     var targetV = v0
-    /** 0 idle, 1 walking, 2 lying down, 3 asleep */
+    /** 0 idle, 1 walking, 2 lying down, 3 asleep, 4 playing */
     var mode = 0
     var timer = 0.3f + (seed and 7) * 0.35f
     var dragging = false
+    /** True while walking to a decoration to play with it. */
+    var toPlay = false
     val rng = java.util.Random(seed.toLong())
 }
 
-private fun pickTarget(m: Mover) {
+private fun pickTarget(m: Mover, spots: List<Pair<Float, Float>>) {
+    m.toPlay = false
+    if (spots.isNotEmpty() && m.rng.nextFloat() < 0.4f) {
+        val sp = spots[m.rng.nextInt(spots.size)]
+        m.targetU = (sp.first + (m.rng.nextFloat() - 0.5f) * 0.05f).coerceIn(0.07f, 0.93f)
+        m.targetV = (sp.second + (m.rng.nextFloat() - 0.5f) * 0.02f).coerceIn(V_BACK, V_FRONT)
+        m.toPlay = true
+        return
+    }
     for (i in 0 until 10) {
         val fx = 0.03f + 0.94f * m.rng.nextFloat()
         val fy = m.rng.nextFloat()
@@ -172,7 +184,7 @@ private fun pickTarget(m: Mover) {
     m.targetV = m.v
 }
 
-private fun stepMover(m: Mover, dt: Float) {
+private fun stepMover(m: Mover, dt: Float, spots: List<Pair<Float, Float>>) {
     m.pose.time += dt
     if (m.dragging) return
     when (m.mode) {
@@ -181,9 +193,16 @@ private fun stepMover(m: Mover, dt: Float) {
             val dy = (m.targetV - m.v) * IMG_H
             val dist = sqrt(dx * dx + dy * dy)
             if (dist < 3f) {
-                m.mode = 0
-                m.timer = 1.2f + m.rng.nextFloat() * 3.5f
                 m.pose.moving = false
+                if (m.toPlay) {
+                    m.mode = 4
+                    m.pose.playing = true
+                    m.timer = 3.5f + m.rng.nextFloat() * 3f
+                    m.toPlay = false
+                } else {
+                    m.mode = 0
+                    m.timer = 1.2f + m.rng.nextFloat() * 3.5f
+                }
             } else {
                 val stepLen = min(dist, 46f * dt)
                 m.u += dx / dist * stepLen / IMG_W
@@ -200,9 +219,10 @@ private fun stepMover(m: Mover, dt: Float) {
                 val r = m.rng.nextFloat()
                 m.pose.rest = false
                 m.pose.sleeping = false
+                m.pose.playing = false
                 when {
                     r < 0.55f -> {
-                        pickTarget(m)
+                        pickTarget(m, spots)
                         m.mode = 1
                     }
                     r < 0.78f -> {
@@ -228,6 +248,7 @@ private fun stepMover(m: Mover, dt: Float) {
 }
 
 private sealed interface Hit {
+    class OnDecor(val slot: Int) : Hit
     class OnCat(val cat: CatEntity, val mover: Mover) : Hit
     class OnBed(val slot: Int) : Hit
     data object OnCrate : Hit
@@ -237,6 +258,10 @@ private sealed interface Hit {
 @Composable
 internal fun RoomPlayfield(
     roomId: String,
+    wall: WallStyle,
+    floor: FloorStyle,
+    decor: List<String>,
+    onDecorTap: (slot: Int) -> Unit,
     cats: List<CatEntity>,
     eggs: List<EggEntity>,
     bedsOpen: Int,
@@ -277,7 +302,7 @@ internal fun RoomPlayfield(
             androidx.compose.runtime.withFrameNanos { now ->
                 if (last != 0L) {
                     val dt = ((now - last) / 1_000_000_000f).coerceIn(0f, 0.05f)
-                    for (m in movers.values) stepMover(m, dt)
+                    for (m in movers.values) stepMover(m, dt, geom.playSpots)
                     acc += dt
                     if (acc > 0.3f) {
                         acc = 0f
@@ -290,6 +315,7 @@ internal fun RoomPlayfield(
     }
 
     val room = remember(roomId) { RoomVariants.get(roomId) }
+    val tapDecor by rememberUpdatedState(onDecorTap)
     val density = LocalDensity.current
     val tapCat by rememberUpdatedState(onCatTap)
     val dropCat by rememberUpdatedState(onCatDrop)
@@ -307,16 +333,33 @@ internal fun RoomPlayfield(
         val hPx = with(density) { maxHeight.toPx() }
         geom.update(wPx, hPx)
 
-        Image(
-            painter = painterResource(roomDrawable(roomId)),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            alignment = Alignment.Center,
-            modifier = Modifier.fillMaxSize(),
-        )
+        // play spots: in front of each playable decoration
+        geom.playSpots = remember(decor) {
+            val list = ArrayList<Pair<Float, Float>>()
+            for (slot in 0..1) {
+                val d = com.example.game.RoomStyles.decor(decor.getOrElse(slot) { "" })
+                if (d != null && d.playable) {
+                    val x = if (slot == 0) DECOR_LEFT_X else DECOR_RIGHT_X
+                    list.add(Pair(x / RW + (if (slot == 0) 0.07f else -0.07f), (DECOR_FLOOR_Y + 70f) / RH))
+                }
+            }
+            list
+        }
 
-        // room animations (fan, neon) sit on the picture, under beds and cats
-        RoomEffects(roomId = roomId, scale = geom.scale, offX = geom.offX, offY = geom.offY, imgW = IMG_W, imgH = IMG_H)
+        // the room: wall, floor, decorations, crate and the theme's own animation
+        RoomLayers(
+            roomId = roomId,
+            fx = room.fx,
+            wall = wall,
+            floor = floor,
+            decor = decor,
+            crateX = CRATE_U * RW,
+            crateY = CRATE_V * RH,
+            crateHot = crateHot,
+            zoom = geom.scale,
+            offX = geom.offX,
+            offY = geom.offY,
+        )
 
         // ------------------------------------------------------------- beds and eggs
         val eggPx = IMG_W * geom.scale * 0.115f
@@ -349,7 +392,7 @@ internal fun RoomPlayfield(
                         .size(eggDp),
                 ) {
                     EggSprite(
-                        rarity = CatCatalog.getCat(egg.speciesId).rarity,
+                        rarity = egg.rarity,
                         progress = progress,
                         ready = ready,
                         soupBoosted = egg.soupBoosted,
@@ -385,7 +428,7 @@ internal fun RoomPlayfield(
         // storage crate label (the crate itself is part of the picture)
         run {
             val cx = geom.sx(CRATE_U)
-            val cy = geom.sy(CRATE_V + 0.047f)
+            val cy = geom.sy(CRATE_V + 0.012f)
             Box(
                 modifier = Modifier
                     .offset { IntOffset((cx - with(density) { 46.dp.toPx() }).toInt(), cy.toInt()) }
@@ -464,9 +507,6 @@ internal fun RoomPlayfield(
             }
         }
 
-        // ------------------------------------------------------ seasonal weather
-        room.season?.let { SeasonParticles(kind = it.particle, modifier = Modifier.fillMaxSize()) }
-
         // ------------------------------------------------- touch: tap, or drag a cat
         Box(
             modifier = Modifier
@@ -505,11 +545,33 @@ internal fun RoomPlayfield(
                         }
                         if (hit == null) {
                             val a = (start.x - geom.sx(CRATE_U)) / (IMG_W * geom.scale * 0.11f)
-                            val b = (start.y - geom.sy(CRATE_V + 0.01f)) / (IMG_H * geom.scale * 0.045f)
+                            val b = (start.y - geom.sy(CRATE_V - 0.03f)) / (IMG_H * geom.scale * 0.045f)
                             if (a * a + b * b < 1f) hit = Hit.OnCrate
                         }
 
+                        if (hit == null) {
+                            for (slot in 0..2) {
+                                val dx = if (slot == 0) DECOR_LEFT_X else if (slot == 1) DECOR_RIGHT_X else DECOR_WALL_X
+                                val dy = if (slot == 2) DECOR_WALL_Y else DECOR_FLOOR_Y - 90f
+                                val hw = if (slot == 2) 0.30f else 0.12f
+                                val hh = if (slot == 2) 0.10f else 0.07f
+                                if (abs(start.x - geom.sx(dx / RW)) < IMG_W * geom.scale * hw &&
+                                    abs(start.y - geom.sy(dy / RH)) < IMG_H * geom.scale * hh
+                                ) hit = Hit.OnDecor(slot)
+                            }
+                        }
+
                         when (val h = hit) {
+                            is Hit.OnDecor -> {
+                                var moved = false
+                                while (true) {
+                                    val ev = awaitPointerEvent()
+                                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                    if ((ch.position - start).getDistance() > viewConfiguration.touchSlop) moved = true
+                                    if (!ch.pressed) break
+                                }
+                                if (!moved) tapDecor(h.slot)
+                            }
                             null -> {
                                 // wait for the finger to lift, nothing to do
                                 while (true) {
@@ -566,7 +628,7 @@ internal fun RoomPlayfield(
                                         m.v = geom.v(pos.y - grabY).coerceIn(0.1f, 1f)
                                         if (m.v > 0.05f) m.sortKey = 2f
                                         val ca = (pos.x - geom.sx(CRATE_U)) / (IMG_W * geom.scale * 0.17f)
-                                        val cb = (pos.y - geom.sy(CRATE_V + 0.01f)) / (IMG_H * geom.scale * 0.075f)
+                                        val cb = (pos.y - geom.sy(CRATE_V - 0.02f)) / (IMG_H * geom.scale * 0.075f)
                                         val now = ca * ca + cb * cb < 1f
                                         if (now != inZone) {
                                             inZone = now
@@ -625,98 +687,10 @@ internal fun RoomPlayfield(
                         style = MaterialTheme.typography.labelSmall.copy(color = ParchmentCream, fontWeight = FontWeight.Bold, fontSize = 11.sp),
                     )
                     YarnIcon(iconSize = 14.dp)
-                    Text("1", style = MaterialTheme.typography.labelSmall.copy(color = MintRibbonInactive, fontSize = 11.sp))
+                    Text("${1 + egg.rarity.rank}", style = MaterialTheme.typography.labelSmall.copy(color = MintRibbonInactive, fontSize = 11.sp))
                 }
             }
         }
     }
 }
 
-private fun roomDrawable(id: String): Int = when (id) {
-    "cafe" -> R.drawable.room_cafe
-    "neon" -> R.drawable.room_neon
-    "sage" -> R.drawable.room_sage
-    "peach" -> R.drawable.room_peach
-    "ocean" -> R.drawable.room_ocean
-    "sunset" -> R.drawable.room_sunset
-    "night" -> R.drawable.room_night
-    "winter" -> R.drawable.room_winter
-    "spring" -> R.drawable.room_spring
-    "summer" -> R.drawable.room_summer
-    "autumn" -> R.drawable.room_autumn
-    "halloween" -> R.drawable.room_halloween
-    "christmas" -> R.drawable.room_christmas
-    "valentine" -> R.drawable.room_valentine
-    else -> R.drawable.room_attic
-}
-
-/** Picture for a room variant (also used for the thumbnails in the Rooms panel). */
-internal fun roomDrawableFor(id: String): Int = roomDrawable(id)
-
-// ---------------------------------------------------------------- season weather
-
-/** Soft drifting particles for the seasonal rooms. */
-@Composable
-private fun SeasonParticles(kind: String, modifier: Modifier = Modifier) {
-    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "weather")
-    val clock by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-            androidx.compose.animation.core.tween(24_000, easing = androidx.compose.animation.core.LinearEasing),
-        ),
-        label = "clock",
-    )
-    Canvas(modifier = modifier) {
-        val count = if (kind == "bats") 4 else 26
-        for (i in 0 until count) {
-            val seed = (i * 0.6180339f) % 1f
-            val speed = 1f + (i % 4)
-            val rise = kind == "hearts" || kind == "sparkles" || kind == "bats"
-            val t = (clock * speed + seed) % 1f
-            val x0 = ((i * 0.381966f + 0.17f) % 1f) * size.width
-            val sway = sin((clock * 2f * PI.toFloat() * speed) + i) * size.width * 0.02f
-            val y = if (rise) size.height * (1.05f - t * 1.1f) else size.height * (t * 1.1f - 0.05f)
-            val x = x0 + sway
-            val r = size.height * (0.008f + 0.006f * (i % 3))
-            when (kind) {
-                "snow" -> drawCircle(Color.White.copy(alpha = 0.85f), r, Offset(x, y))
-                "petals" -> rotate(degrees = t * 360f, pivot = Offset(x, y)) {
-                    drawOval(Color(0xFFFFB7C9), Offset(x - r * 1.4f, y - r * 0.7f), Size(r * 2.8f, r * 1.4f))
-                }
-                "sparkles" -> {
-                    val a = 0.5f + 0.5f * sin(clock * 40f + i)
-                    drawCircle(Color(0xFFFFE066).copy(alpha = a * 0.9f), r * 0.9f, Offset(x, y))
-                    drawCircle(Color(0xFFFFE066).copy(alpha = a * 0.25f), r * 2.4f, Offset(x, y))
-                }
-                "leaves" -> rotate(degrees = t * 540f, pivot = Offset(x, y)) {
-                    val c = if (i % 2 == 0) Color(0xFFE2761B) else Color(0xFFB5381F)
-                    drawOval(c, Offset(x - r * 1.8f, y - r * 0.9f), Size(r * 3.6f, r * 1.8f))
-                }
-                "hearts" -> {
-                    val hp = Path().apply {
-                        moveTo(x, y + r * 1.4f)
-                        cubicTo(x - r * 3f, y - r * 0.4f, x - r * 1.2f, y - r * 2.2f, x, y - r * 0.6f)
-                        cubicTo(x + r * 1.2f, y - r * 2.2f, x + r * 3f, y - r * 0.4f, x, y + r * 1.4f)
-                        close()
-                    }
-                    drawPath(hp, Color(0xFFFF6B8B).copy(alpha = 0.85f))
-                }
-                "bats" -> {
-                    val flap = sin(clock * 300f + i) * r * 1.4f
-                    val bx = size.width * ((clock * (0.6f + i * 0.2f) + i * 0.27f) % 1.2f - 0.1f)
-                    val by = size.height * (0.1f + 0.1f * i) + sin(clock * 20f + i) * size.height * 0.02f
-                    val wing = Path().apply {
-                        moveTo(bx, by)
-                        quadraticTo(bx - r * 3f, by - r * 3f + flap, bx - r * 6f, by)
-                        quadraticTo(bx - r * 3f, by - r * 0.5f, bx, by + r)
-                        quadraticTo(bx + r * 3f, by - r * 0.5f, bx + r * 6f, by)
-                        quadraticTo(bx + r * 3f, by - r * 3f + flap, bx, by)
-                        close()
-                    }
-                    drawPath(wing, Color(0xFF1B1420))
-                }
-            }
-        }
-    }
-}

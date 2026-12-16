@@ -9,6 +9,7 @@ import com.example.game.EggEntity
 import com.example.game.MutationRarity
 import com.example.game.PlayerProfile
 import com.example.game.Progression
+import com.example.game.RoomStyles
 import com.example.game.RoomVariants
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -167,7 +168,7 @@ class GameRepository(context: Context) {
     ): Result<Unit> = mutate {
         require(slotIndex in 0..5) { "Invalid egg slotIndex" }
         check(eggsFlow.value.none { it.slotIndex == slotIndex }) { "Egg slot already in use" }
-        val duration = traits.durationSeconds.coerceIn(1L, 3600L)
+        val duration = hatchSeconds(currentProfile(), traits.durationSeconds.coerceIn(1L, 3600L))
         val egg = EggEntity(
             id = newEggId("egg"),
             userId = userId,
@@ -212,8 +213,8 @@ class GameRepository(context: Context) {
             headId = traits.headId,
             tailId = traits.tailId,
             mutant = traits.mutant,
-            durationSeconds = traits.durationSeconds,
-            readyAtEpochMs = System.currentTimeMillis() + traits.durationSeconds * 1000L,
+            durationSeconds = hatchSeconds(p, traits.durationSeconds),
+            readyAtEpochMs = System.currentTimeMillis() + hatchSeconds(p, traits.durationSeconds) * 1000L,
         )
         eggsFlow.value = (eggsFlow.value + egg).sortedBy { it.slotIndex }
         profileFlow.value = p.copy(
@@ -242,8 +243,10 @@ class GameRepository(context: Context) {
             userId = userId,
             slotIndex = slotIndex,
             speciesId = traits.speciesId,
-            durationSeconds = 4L,
-            readyAtEpochMs = System.currentTimeMillis() + 4000L,
+            headId = traits.headId,
+            tailId = traits.tailId,
+            durationSeconds = hatchSeconds(p, traits.durationSeconds),
+            readyAtEpochMs = System.currentTimeMillis() + hatchSeconds(p, traits.durationSeconds) * 1000L,
         )
         eggsFlow.value = (eggsFlow.value + egg).sortedBy { it.slotIndex }
         profileFlow.value = if (premium) p.copy(yarn = p.yarn - price) else p.copy(whiskers = p.whiskers - price)
@@ -258,12 +261,13 @@ class GameRepository(context: Context) {
     /** Makes an egg ready to open (it still has to be tapped to hatch). */
     suspend fun rushEgg(userId: String, egg: EggEntity, profile: PlayerProfile): Result<Unit> = mutate {
         val p = currentProfile()
-        require(p.yarn >= 1L) { "Not enough Yarn" }
+        val rushCost = 1L + egg.rarity.rank
+        require(p.yarn >= rushCost) { "Rushing this egg costs $rushCost yarn" }
         require(eggsFlow.value.any { it.id == egg.id }) { "Egg no longer exists" }
         eggsFlow.value = eggsFlow.value.map {
             if (it.id == egg.id) it.copy(readyAtEpochMs = 0L) else it
         }
-        profileFlow.value = p.copy(yarn = (p.yarn - 1L).coerceAtLeast(0L))
+        profileFlow.value = p.copy(yarn = (p.yarn - rushCost).coerceAtLeast(0L))
     }
 
     suspend fun warmEgg(userId: String, egg: EggEntity, reduceMs: Long = 1500L): Result<Unit> = mutate {
@@ -366,12 +370,14 @@ class GameRepository(context: Context) {
             rarityFloor = com.example.game.MutationRarity.RARE,
             soupBoosted = true,
         )
-        val duration = traits.durationSeconds.coerceIn(1L, 3600L)
+        val duration = hatchSeconds(p, traits.durationSeconds.coerceIn(1L, 3600L))
         val egg = EggEntity(
             id = newEggId("soup_egg"),
             userId = userId,
             slotIndex = slotIndex,
             speciesId = traits.speciesId,
+            headId = traits.headId,
+            tailId = traits.tailId,
             durationSeconds = duration,
             readyAtEpochMs = System.currentTimeMillis() + duration * 1000L,
             soupBoosted = true,
@@ -430,8 +436,10 @@ class GameRepository(context: Context) {
                 userId = userId,
                 slotIndex = freeEggSlot.coerceIn(0, 5),
                 speciesId = traits.speciesId,
-                durationSeconds = 3L,
-                readyAtEpochMs = System.currentTimeMillis() + 3000L,
+                headId = traits.headId,
+                tailId = traits.tailId,
+                durationSeconds = traits.durationSeconds,
+                readyAtEpochMs = System.currentTimeMillis() + traits.durationSeconds * 1000L,
                 soupBoosted = true,
             )
             eggsFlow.value = (eggsFlow.value + egg).sortedBy { it.slotIndex }
@@ -463,8 +471,84 @@ class GameRepository(context: Context) {
             spent = v.cost
             next = next.copy(unlockedRooms = (p.unlockedRooms + v.id).distinct())
         }
-        profileFlow.value = next.copy(roomId = v.id)
+        // the theme's own decorations fill any empty spot (and are yours from then on)
+        val newDecor = next.decor.mapIndexed { i, cur -> if (cur.isEmpty()) v.decor.getOrElse(i) { "" } else cur }
+        val gifted = v.decor.filter { it.isNotEmpty() }.map { RoomStyles.decorKey(it) }
+        profileFlow.value = next.copy(
+            roomId = v.id,
+            wallId = "",
+            floorId = "",
+            decor = newDecor,
+            unlockedRooms = (next.unlockedRooms + gifted).distinct(),
+        )
         spent
+    }
+
+    private fun PlayerProfile.pay(cost: Long, premium: Boolean, what: String): PlayerProfile {
+        if (cost <= 0L) return this
+        return if (premium) {
+            require(yarn >= cost) { "Need $cost yarn for $what" }
+            copy(yarn = yarn - cost)
+        } else {
+            require(whiskers >= cost) { "Need $cost fish bones for $what" }
+            copy(whiskers = whiskers - cost)
+        }
+    }
+
+    /** Picks a wall (buying it first if needed). Returns what was spent. */
+    suspend fun selectWall(id: String): Result<Long> = mutate {
+        val p = currentProfile()
+        val w = RoomStyles.wall(id) ?: error("Unknown wall")
+        var next = p
+        var spent = 0L
+        if (!RoomStyles.ownsWall(w, p)) {
+            next = p.pay(w.cost, w.premium, "that wall").copy(unlockedRooms = (p.unlockedRooms + RoomStyles.wallKey(id)).distinct())
+            spent = w.cost
+        }
+        profileFlow.value = next.copy(wallId = id)
+        spent
+    }
+
+    suspend fun selectFloor(id: String): Result<Long> = mutate {
+        val p = currentProfile()
+        val f = RoomStyles.floor(id) ?: error("Unknown floor")
+        var next = p
+        var spent = 0L
+        if (!RoomStyles.ownsFloor(f, p)) {
+            next = p.pay(f.cost, f.premium, "that floor").copy(unlockedRooms = (p.unlockedRooms + RoomStyles.floorKey(id)).distinct())
+            spent = f.cost
+        }
+        profileFlow.value = next.copy(floorId = id)
+        spent
+    }
+
+    /** Puts a decoration in spot [slot] (0 left, 1 right, 2 wall), or empties it when [id] is blank. */
+    suspend fun placeDecor(slot: Int, id: String): Result<Long> = mutate {
+        val p = currentProfile()
+        require(slot in 0..2) { "Unknown spot" }
+        var next = p
+        var spent = 0L
+        if (id.isNotEmpty()) {
+            val d = RoomStyles.decor(id) ?: error("Unknown decoration")
+            require(d.onWall == (slot == 2)) { if (d.onWall) "That one hangs on the wall" else "That one stands on the floor" }
+            if (!RoomStyles.ownsDecor(d, p)) {
+                next = p.pay(d.cost, d.premium, "that decoration").copy(unlockedRooms = (p.unlockedRooms + RoomStyles.decorKey(id)).distinct())
+                spent = d.cost
+            }
+        }
+        // the same decoration cannot stand in both floor spots
+        val newDecor = next.decor.toMutableList().also { list ->
+            if (id.isNotEmpty()) for (i in list.indices) if (i != slot && list[i] == id) list[i] = ""
+            list[slot] = id
+        }
+        profileFlow.value = next.copy(decor = newDecor)
+        spent
+    }
+
+    /** Egg hatch time after the decoration bonus. */
+    private fun hatchSeconds(p: PlayerProfile, seconds: Long): Long {
+        val pct = RoomStyles.hatchBonusPct(p.decor)
+        return (seconds * (100 - pct) / 100L).coerceAtLeast(3L)
     }
 
     /** Gives you every seasonal room whose season is on today. Returns the names of new ones. */
@@ -531,6 +615,9 @@ private fun PlayerProfile.toJson() = JSONObject().apply {
     put("discoveredCatIds", JSONArray(discoveredCatIds))
     put("roomId", roomId)
     put("unlockedRooms", JSONArray(unlockedRooms))
+    put("wallId", wallId)
+    put("floorId", floorId)
+    put("decor", JSONArray(decor))
 }
 
 private fun JSONObject.toProfile(): PlayerProfile {
@@ -553,6 +640,11 @@ private fun JSONObject.toProfile(): PlayerProfile {
             .filter { CatCatalog.findCat(it) != null },
         roomId = optString("roomId", d.roomId).let { id -> if (RoomVariants.all.any { it.id == id }) id else d.roomId },
         unlockedRooms = optJSONArray("unlockedRooms").toStringList(),
+        wallId = optString("wallId", "").let { if (RoomStyles.wall(it) != null) it else "" },
+        floorId = optString("floorId", "").let { if (RoomStyles.floor(it) != null) it else "" },
+        decor = optJSONArray("decor").toStringList().let { list ->
+            List(3) { i -> list.getOrNull(i)?.takeIf { RoomStyles.decor(it) != null } ?: "" }
+        },
     )
 }
 
