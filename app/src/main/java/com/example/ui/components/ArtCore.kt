@@ -274,17 +274,66 @@ internal fun rnd(i: Int): Float {
     return v - kotlin.math.floor(v)
 }
 
-internal fun Pen.brushV(top: Float, bottom: Float, vararg c: Color): Brush =
-    Brush.verticalGradient(c.toList(), py(top), py(bottom))
+// Color is a value class, so it cannot be a vararg: fixed-arity overloads (2..6 stops).
+internal fun Pen.brushV(top: Float, bottom: Float, c0: Color, c1: Color): Brush =
+    Brush.verticalGradient(listOf(c0, c1), py(top), py(bottom))
 
-internal fun Pen.brushH(left: Float, right: Float, vararg c: Color): Brush =
-    Brush.horizontalGradient(c.toList(), px(left), px(right))
+internal fun Pen.brushV(top: Float, bottom: Float, c0: Color, c1: Color, c2: Color): Brush =
+    Brush.verticalGradient(listOf(c0, c1, c2), py(top), py(bottom))
 
-internal fun Pen.brushR(cx: Float, cy: Float, r: Float, vararg c: Color): Brush =
-    Brush.radialGradient(c.toList(), pt(cx, cy), r * s)
+internal fun Pen.brushV(top: Float, bottom: Float, c0: Color, c1: Color, c2: Color, c3: Color): Brush =
+    Brush.verticalGradient(listOf(c0, c1, c2, c3), py(top), py(bottom))
 
-internal fun Pen.brushL(x1: Float, y1: Float, x2: Float, y2: Float, vararg c: Color): Brush =
-    Brush.linearGradient(c.toList(), pt(x1, y1), pt(x2, y2))
+internal fun Pen.brushV(top: Float, bottom: Float, c0: Color, c1: Color, c2: Color, c3: Color, c4: Color): Brush =
+    Brush.verticalGradient(listOf(c0, c1, c2, c3, c4), py(top), py(bottom))
+
+internal fun Pen.brushV(top: Float, bottom: Float, c0: Color, c1: Color, c2: Color, c3: Color, c4: Color, c5: Color): Brush =
+    Brush.verticalGradient(listOf(c0, c1, c2, c3, c4, c5), py(top), py(bottom))
+
+internal fun Pen.brushH(left: Float, right: Float, c0: Color, c1: Color): Brush =
+    Brush.horizontalGradient(listOf(c0, c1), px(left), px(right))
+
+internal fun Pen.brushH(left: Float, right: Float, c0: Color, c1: Color, c2: Color): Brush =
+    Brush.horizontalGradient(listOf(c0, c1, c2), px(left), px(right))
+
+internal fun Pen.brushH(left: Float, right: Float, c0: Color, c1: Color, c2: Color, c3: Color): Brush =
+    Brush.horizontalGradient(listOf(c0, c1, c2, c3), px(left), px(right))
+
+internal fun Pen.brushH(left: Float, right: Float, c0: Color, c1: Color, c2: Color, c3: Color, c4: Color): Brush =
+    Brush.horizontalGradient(listOf(c0, c1, c2, c3, c4), px(left), px(right))
+
+internal fun Pen.brushH(left: Float, right: Float, c0: Color, c1: Color, c2: Color, c3: Color, c4: Color, c5: Color): Brush =
+    Brush.horizontalGradient(listOf(c0, c1, c2, c3, c4, c5), px(left), px(right))
+
+internal fun Pen.brushR(cx: Float, cy: Float, r: Float, c0: Color, c1: Color): Brush =
+    Brush.radialGradient(listOf(c0, c1), pt(cx, cy), r * s)
+
+internal fun Pen.brushR(cx: Float, cy: Float, r: Float, c0: Color, c1: Color, c2: Color): Brush =
+    Brush.radialGradient(listOf(c0, c1, c2), pt(cx, cy), r * s)
+
+internal fun Pen.brushR(cx: Float, cy: Float, r: Float, c0: Color, c1: Color, c2: Color, c3: Color): Brush =
+    Brush.radialGradient(listOf(c0, c1, c2, c3), pt(cx, cy), r * s)
+
+internal fun Pen.brushR(cx: Float, cy: Float, r: Float, c0: Color, c1: Color, c2: Color, c3: Color, c4: Color): Brush =
+    Brush.radialGradient(listOf(c0, c1, c2, c3, c4), pt(cx, cy), r * s)
+
+internal fun Pen.brushR(cx: Float, cy: Float, r: Float, c0: Color, c1: Color, c2: Color, c3: Color, c4: Color, c5: Color): Brush =
+    Brush.radialGradient(listOf(c0, c1, c2, c3, c4, c5), pt(cx, cy), r * s)
+
+internal fun Pen.brushL(x1: Float, y1: Float, x2: Float, y2: Float, c0: Color, c1: Color): Brush =
+    Brush.linearGradient(listOf(c0, c1), pt(x1, y1), pt(x2, y2))
+
+internal fun Pen.brushL(x1: Float, y1: Float, x2: Float, y2: Float, c0: Color, c1: Color, c2: Color): Brush =
+    Brush.linearGradient(listOf(c0, c1, c2), pt(x1, y1), pt(x2, y2))
+
+internal fun Pen.brushL(x1: Float, y1: Float, x2: Float, y2: Float, c0: Color, c1: Color, c2: Color, c3: Color): Brush =
+    Brush.linearGradient(listOf(c0, c1, c2, c3), pt(x1, y1), pt(x2, y2))
+
+internal fun Pen.brushL(x1: Float, y1: Float, x2: Float, y2: Float, c0: Color, c1: Color, c2: Color, c3: Color, c4: Color): Brush =
+    Brush.linearGradient(listOf(c0, c1, c2, c3, c4), pt(x1, y1), pt(x2, y2))
+
+internal fun Pen.brushL(x1: Float, y1: Float, x2: Float, y2: Float, c0: Color, c1: Color, c2: Color, c3: Color, c4: Color, c5: Color): Brush =
+    Brush.linearGradient(listOf(c0, c1, c2, c3, c4, c5), pt(x1, y1), pt(x2, y2))
 
 /** Fills [p] with a gradient (no outline). Does nothing for silhouettes. */
 internal fun Pen.paint(p: Path, b: Brush) {
