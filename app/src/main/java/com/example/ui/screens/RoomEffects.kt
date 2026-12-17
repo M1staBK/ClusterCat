@@ -59,6 +59,19 @@ private const val FLAP_X0 = 270f
 private const val FLAP_Y0 = 795f
 private const val FLAP_W = 140f
 private const val FLAP_H = 130f
+/** A swimmer: home position (room image pixels), how far it drifts, laps per minute. */
+private class Swimmer(val name: String, val x: Float, val y: Float, val range: Float, val laps: Int, val phase: Float)
+private const val ART_SCALE = 1.409f
+private val SEA = listOf(
+    Swimmer("shark", 642f, 600f, 90f, 2, 0f),
+    Swimmer("turtle", 588f, 713f, 60f, 1, 2f),
+    Swimmer("ray", 777f, 366f, 90f, 2, 1f),
+    Swimmer("school", 109f, 395f, 60f, 3, 3f),
+    Swimmer("fish1", 332f, 383f, 60f, 4, 4f),
+    Swimmer("yellow", 476f, 732f, 35f, 5, 5f),
+    Swimmer("angel", 526f, 750f, 40f, 4, 1.5f),
+    Swimmer("shoal", 160f, 589f, 30f, 3, 2.5f),
+)
 private const val CRATE_X0 = 630f
 private const val CRATE_Y0 = 820f
 private const val CRATE_W = 330f
@@ -66,14 +79,14 @@ private const val CRATE_H = 220f
 
 /** The flap panel of each painted room: left, top, right, bottom in image pixels. */
 private val FLAP_BOX: Map<String, FloatArray> = mapOf(
-    "attic" to floatArrayOf(299f, 841f, 369f, 894f),
+    "attic" to floatArrayOf(294f, 828f, 374f, 912f),
     "winter" to floatArrayOf(302f, 832f, 367f, 905f),
     "valentine" to floatArrayOf(302f, 815f, 374f, 899f),
     "neon" to floatArrayOf(297f, 830f, 371f, 900f),
     "sunset" to floatArrayOf(291f, 835f, 368f, 900f),
     "summer" to floatArrayOf(298f, 819f, 373f, 901f),
     "sage" to floatArrayOf(291f, 820f, 373f, 897f),
-    "ocean" to floatArrayOf(288f, 824f, 372f, 896f),
+    "ocean" to floatArrayOf(294f, 828f, 374f, 912f),
     "halloween" to floatArrayOf(286f, 823f, 372f, 896f),
     "night" to floatArrayOf(282f, 821f, 371f, 897f),
     "christmas" to floatArrayOf(301f, 826f, 371f, 901f),
@@ -166,6 +179,13 @@ internal fun RoomLayers(
         animationSpec = infiniteRepeatable(tween(60_000, easing = LinearEasing), RepeatMode.Restart),
         label = "roomClock",
     )
+    // ocean room: the sea life is cut from the painting and swims on top of it
+    val sea = remember(roomId) {
+        if (roomId != "ocean") emptyList() else SEA.mapNotNull { s ->
+            val id = context.resources.getIdentifier("sea_${s.name}", "drawable", context.packageName)
+            if (id == 0) null else s to ImageBitmap.imageResource(context.resources, id)
+        }
+    }
     val bmp = bitmap
     Canvas(modifier = modifier.fillMaxSize()) {
         drawRect(Color(wall.c1).copy(alpha = 1f))
@@ -183,6 +203,18 @@ internal fun RoomLayers(
             val sy = ((RH * zoom).toInt() + 1) / IMG_PX_H
             val ox = offX.toInt().toFloat()
             val oy = offY.toInt().toFloat()
+            for ((s, img) in sea) {
+                // whole numbers of laps per 60 s clock, so nothing jumps when it restarts
+                val a = clock / 60f * TAU * s.laps + s.phase
+                val x = ox + (s.x + sin(a) * s.range) * sx
+                val y = oy + (s.y + sin(a * 3f) * 7f) * sy
+                val w = img.width * ART_SCALE * sx
+                val h = img.height * ART_SCALE * sy
+                // the painted animals face left; mirror them while they swim right
+                scale(if (cos(a) > 0f) -1f else 1f, 1f, Offset(x + w / 2f, y + h / 2f)) {
+                    drawImage(img, dstOffset = IntOffset(x.roundToInt(), y.roundToInt()), dstSize = IntSize(w.roundToInt(), h.roundToInt()))
+                }
+            }
             val cs = crateSprite
             if (cs != null && crateDye != null) {
                 drawImage(
@@ -543,70 +575,22 @@ private fun DrawScope.fxHearts(t: Float) {
 
 // ------------------------------------------------------------------ beds
 
-/** A cat bed (cushion with ears, or a wicker basket) drawn to fit the box it is given. Locked beds are muted. */
+/** A painted cat bed (res/drawable-nodpi/bed_<id>.png). Locked beds are muted. */
 @Composable
 internal fun BedSprite(look: BedLook, locked: Boolean, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val id = remember(look.id) { context.resources.getIdentifier("bed_${look.id}", "drawable", context.packageName) }
+    val img = ImageBitmap.imageResource(context.resources, if (id != 0) id else com.example.R.drawable.bed_lilac)
+    val muted = remember { ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0.35f) }) }
     Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        val ink = Color(0xFF3B2A22)
-        val lw = (w * 0.013f).coerceAtLeast(1.6f)
-        val gray = Color(0xFF8C8C92)
-        fun tone(c: Color, f: Float): Color {
-            val d = Color(c.red * f, c.green * f, c.blue * f, c.alpha)
-            return if (locked) lerp(d, gray, 0.38f).let { Color(it.red * 0.8f, it.green * 0.8f, it.blue * 0.8f, 1f) } else d
-        }
-        val rim = tone(Color(look.rim), 1f)
-        val rimDark = tone(Color(look.rim), 0.82f)
-        val inner = tone(Color(look.inner), 1f)
-        val innerDark = tone(Color(look.inner), 0.86f)
-        if (look.kind == "basket") {
-            drawOval(rimDark, Offset(0f, 0.30f * h), Size(w, 0.68f * h))
-            drawOval(ink, Offset(0f, 0.30f * h), Size(w, 0.68f * h), style = Stroke(lw))
-            drawOval(rim, Offset(0f, 0.10f * h), Size(w, 0.72f * h))
-            val weave = tone(Color(look.rim), 0.66f)
-            for (i in 0 until 22) {
-                val a = i / 22f * TAU
-                val bx = w * 0.5f + cos(a) * w * 0.455f
-                val by = h * 0.46f + sin(a) * h * 0.325f
-                drawLine(weave, Offset(bx - cos(a + 1.57f) * w * 0.02f, by - sin(a + 1.57f) * h * 0.02f),
-                    Offset(bx + cos(a + 1.57f) * w * 0.02f, by + sin(a + 1.57f) * h * 0.02f), lw * 1.2f, StrokeCap.Round)
-            }
-            drawOval(ink, Offset(0f, 0.10f * h), Size(w, 0.72f * h), style = Stroke(lw))
-            drawOval(innerDark, Offset(0.11f * w, 0.19f * h), Size(0.78f * w, 0.52f * h))
-            drawOval(inner, Offset(0.13f * w, 0.25f * h), Size(0.74f * w, 0.44f * h))
-            drawOval(ink.copy(alpha = 0.6f), Offset(0.11f * w, 0.19f * h), Size(0.78f * w, 0.52f * h), style = Stroke(lw * 0.8f))
-        } else {
-            // two ears behind the cushion
-            fun ear(mirror: Boolean, c: Color, inset: Float) {
-                fun x(v: Float) = if (mirror) w * (1f - v) else w * v
-                val path = Path().apply {
-                    moveTo(x(0.09f + inset), h * (0.50f - inset * 0.2f))
-                    quadraticCurveToCompat(x(0.07f + inset), h * (0.16f + inset), x(0.20f), h * (0.02f + inset * 1.4f))
-                    quadraticCurveToCompat(x(0.31f), h * (0.10f + inset), x(0.40f - inset), h * 0.30f)
-                    close()
-                }
-                drawPath(path, c)
-                if (inset == 0f) drawPath(path, ink, style = Stroke(lw, join = androidx.compose.ui.graphics.StrokeJoin.Round))
-            }
-            ear(false, rim, 0f); ear(true, rim, 0f)
-            ear(false, inner, 0.035f); ear(true, inner, 0.035f)
-            drawOval(rimDark, Offset(0f, 0.30f * h), Size(w, 0.70f * h))
-            drawOval(ink, Offset(0f, 0.30f * h), Size(w, 0.70f * h), style = Stroke(lw))
-            drawOval(rim, Offset(0f, 0.18f * h), Size(w, 0.68f * h))
-            drawArc(Color.White.copy(alpha = if (locked) 0.12f else 0.32f), 195f, 70f, false, Offset(0.04f * w, 0.21f * h), Size(0.92f * w, 0.60f * h), style = Stroke(lw * 2f, cap = StrokeCap.Round))
-            drawOval(ink, Offset(0f, 0.18f * h), Size(w, 0.68f * h), style = Stroke(lw))
-            drawOval(innerDark, Offset(0.12f * w, 0.28f * h), Size(0.76f * w, 0.46f * h))
-            drawOval(inner, Offset(0.14f * w, 0.34f * h), Size(0.72f * w, 0.36f * h))
-            drawOval(ink.copy(alpha = 0.55f), Offset(0.12f * w, 0.28f * h), Size(0.76f * w, 0.46f * h), style = Stroke(lw * 0.8f))
-            if (look.glow && !locked) {
-                drawOval(Color(0xFFC08BFF).copy(alpha = 0.7f), Offset(0f, 0.18f * h), Size(w, 0.68f * h), style = Stroke(lw * 2.4f))
-            }
-        }
+        drawImage(
+            img,
+            dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
+            colorFilter = if (locked) muted else null,
+            filterQuality = FilterQuality.Medium,
+        )
     }
 }
-
-private fun Path.quadraticCurveToCompat(x1: Float, y1: Float, x2: Float, y2: Float) = quadraticTo(x1, y1, x2, y2)
 
 /**
  * The painted cat flap swings up on its hinge as a cat comes near. The void waits behind it, so

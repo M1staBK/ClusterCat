@@ -438,7 +438,7 @@ internal fun RoomPlayfield(
         val eggPx = IMG_W * geom.scale * 0.115f
         val eggDp = with(density) { eggPx.toDp() }
         val bedWPx = IMG_W * geom.scale * 0.34f
-        val bedHPx = bedWPx * 0.62f
+        val bedHPx = bedWPx * 0.72f
         val bedWDp = with(density) { bedWPx.toDp() }
         val bedHDp = with(density) { bedHPx.toDp() }
         val firstFree = (0 until bedsOpen).firstOrNull { slot -> eggs.none { it.slotIndex == slot } }

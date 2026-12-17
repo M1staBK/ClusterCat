@@ -141,23 +141,18 @@ fun NestScreen(
     var rushPending by remember { mutableStateOf<EggEntity?>(null) }
     var inspectedCat by remember { mutableStateOf<CatEntity?>(null) }
 
+    val load = remember { androidx.compose.animation.core.Animatable(0f) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        load.animateTo(1f, androidx.compose.animation.core.tween(2200))
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF1E2826))
     ) {
         when (val pState = profileState) {
-            is UiState.Loading -> {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        CircularProgressIndicator(color = MintRibbonInactive)
-                        Text(
-                            text = "Warming up your cat room...",
-                            style = MaterialTheme.typography.titleMedium.copy(color = ParchmentCream),
-                        )
-                    }
-                }
-            }
+            is UiState.Loading -> Unit
 
             is UiState.Error -> {
                 Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
@@ -487,6 +482,7 @@ fun NestScreen(
                 }
             }
         }
+        if (load.value < 1f || profileState is UiState.Loading) CatLoadingScreen(load.value)
     }
 }
 
@@ -911,6 +907,7 @@ private fun HatchCelebrationDialog(
     var dragOffset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     var dragging by remember { mutableStateOf(false) }
     var overVoid by remember { mutableStateOf(false) }
+    var partsTop by remember { mutableStateOf(0f) }
     var voidBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     val canRelease = !cat.pinned && !favorited
     val species = CatCatalog.getCat(cat.bodyPart)
@@ -936,9 +933,9 @@ private fun HatchCelebrationDialog(
                 moveTo(w * 0.40f, 0f); lineTo(w * 0.60f, 0f); lineTo(w * 0.86f, h * 0.60f); lineTo(w * 0.14f, h * 0.60f); close()
             }
             drawPath(cone, Brush.verticalGradient(listOf(rarity.color.copy(alpha = 0.55f), rarity.color.copy(alpha = 0.10f)), 0f, h * 0.6f))
-            drawOval(Color(0xFF1E1A1A), androidx.compose.ui.geometry.Offset(w * 0.04f, h * 0.43f), androidx.compose.ui.geometry.Size(w * 0.92f, h * 0.20f))
-            drawOval(Color.White, androidx.compose.ui.geometry.Offset(w * 0.17f, h * 0.465f), androidx.compose.ui.geometry.Size(w * 0.66f, h * 0.15f))
-            drawOval(Color(0xFFB0B0B0), androidx.compose.ui.geometry.Offset(w * 0.28f, h * 0.51f), androidx.compose.ui.geometry.Size(w * 0.44f, h * 0.05f))
+            drawOval(Color(0xFF1E1A1A), androidx.compose.ui.geometry.Offset(w * 0.04f, partsTop - h * 0.115f), androidx.compose.ui.geometry.Size(w * 0.92f, h * 0.20f))
+            drawOval(Color.White, androidx.compose.ui.geometry.Offset(w * 0.17f, partsTop - h * 0.08f), androidx.compose.ui.geometry.Size(w * 0.66f, h * 0.15f))
+            drawOval(Color(0xFFB0B0B0), androidx.compose.ui.geometry.Offset(w * 0.28f, partsTop - h * 0.035f), androidx.compose.ui.geometry.Size(w * 0.44f, h * 0.05f))
         }
         Column(
             modifier = Modifier.fillMaxSize().statusBarsPadding(),
@@ -954,7 +951,7 @@ private fun HatchCelebrationDialog(
             Spacer(Modifier.fillMaxWidth().weight(1.05f))
             // the three parts
             Surface(
-                modifier = Modifier.padding(horizontal = 16.dp),
+                modifier = Modifier.padding(horizontal = 16.dp).onGloballyPositioned { partsTop = it.boundsInRoot().top },
                 shape = RoundedCornerShape(36.dp),
                 color = Color(0xFF3A3322).copy(alpha = 0.9f),
                 border = BorderStroke(2.dp, Color(0xFF8A7440)),
@@ -1061,10 +1058,12 @@ private fun HatchCelebrationDialog(
         // the new cat stands in the spotlight, centred on the pedestal; drag it onto the void to let it go
         androidx.compose.foundation.layout.BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val density = androidx.compose.ui.platform.LocalDensity.current
-            val catDp = 270.dp
+            // as big as fits between the title and the parts card
+            val roomAbove = with(density) { partsTop.toDp() } - 100.dp
+            val catDp = (roomAbove / 0.66f).coerceIn(150.dp, 270.dp)
             val catPx = with(density) { catDp.toPx() }
             val homeX = (with(density) { maxWidth.toPx() } - catPx) / 2f
-            val homeY = with(density) { maxHeight.toPx() } * 0.545f - catPx * 0.80f
+            val homeY = partsTop - catPx * 0.72f
             val settle by androidx.compose.animation.core.animateFloatAsState(
                 targetValue = if (dragging) 1f else 0f,
                 animationSpec = androidx.compose.animation.core.tween(150),
