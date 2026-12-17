@@ -159,6 +159,14 @@ internal fun RoomLayers(
             if (painted) ImageBitmap.imageResource(context.resources, paintedId) else renderStatic(wall, floor)
         }
     }
+    // rooms whose windows look out on something (the ocean): the scenery sits behind the room picture,
+    // and the room picture is see-through where there is glass
+    val backdrop by produceState<ImageBitmap?>(null, roomId) {
+        value = withContext(Dispatchers.Default) {
+            val id = context.resources.getIdentifier("room_${roomId}_back", "drawable", context.packageName)
+            if (PAINTED_ROOMS && id != 0) ImageBitmap.imageResource(context.resources, id) else null
+        }
+    }
     val crateSprite by produceState<ImageBitmap?>(null, roomId) {
         value = withContext(Dispatchers.Default) {
             val id = context.resources.getIdentifier("crate_$roomId", "drawable", context.packageName)
@@ -179,7 +187,7 @@ internal fun RoomLayers(
         animationSpec = infiniteRepeatable(tween(60_000, easing = LinearEasing), RepeatMode.Restart),
         label = "roomClock",
     )
-    // ocean room: the sea life is cut from the painting and swims on top of it
+    // ocean room: the sea life swims behind the room picture, so beams and pillars cover it
     val sea = remember(roomId) {
         if (roomId != "ocean") emptyList() else SEA.mapNotNull { s ->
             val id = context.resources.getIdentifier("sea_${s.name}", "drawable", context.packageName)
@@ -187,20 +195,24 @@ internal fun RoomLayers(
         }
     }
     val bmp = bitmap
+    val back = backdrop
     Canvas(modifier = modifier.fillMaxSize()) {
         drawRect(Color(wall.c1).copy(alpha = 1f))
-        if (bmp != null) {
+        val dstW = (RW * zoom).toInt() + 1
+        val dstH = (RH * zoom).toInt() + 1
+        if (back != null) {
+            // the scenery behind the glass
             drawImage(
-                image = bmp,
-                srcSize = IntSize(bmp.width, bmp.height),
+                image = back,
+                srcSize = IntSize(back.width, back.height),
                 dstOffset = IntOffset(offX.toInt(), offY.toInt()),
-                dstSize = IntSize((RW * zoom).toInt() + 1, (RH * zoom).toInt() + 1),
+                dstSize = IntSize(dstW, dstH),
                 filterQuality = FilterQuality.Medium,
             )
         }
         if (painted) {
-            val sx = ((RW * zoom).toInt() + 1) / IMG_PX_W
-            val sy = ((RH * zoom).toInt() + 1) / IMG_PX_H
+            val sx = dstW / IMG_PX_W
+            val sy = dstH / IMG_PX_H
             val ox = offX.toInt().toFloat()
             val oy = offY.toInt().toFloat()
             for ((s, img) in sea) {
@@ -215,6 +227,22 @@ internal fun RoomLayers(
                     drawImage(img, dstOffset = IntOffset(x.roundToInt(), y.roundToInt()), dstSize = IntSize(w.roundToInt(), h.roundToInt()))
                 }
             }
+        }
+        // the room picture itself, on top of the scenery and the swimmers
+        if (bmp != null) {
+            drawImage(
+                image = bmp,
+                srcSize = IntSize(bmp.width, bmp.height),
+                dstOffset = IntOffset(offX.toInt(), offY.toInt()),
+                dstSize = IntSize(dstW, dstH),
+                filterQuality = FilterQuality.Medium,
+            )
+        }
+        if (painted) {
+            val sx = dstW / IMG_PX_W
+            val sy = dstH / IMG_PX_H
+            val ox = offX.toInt().toFloat()
+            val oy = offY.toInt().toFloat()
             val cs = crateSprite
             if (cs != null && crateDye != null) {
                 drawImage(
@@ -270,7 +298,6 @@ private fun DrawScope.drawFx(fx: String, t: Float) {
         "pollen" -> fxMotes(t, Color(0xFFE8F5A0), Color(0xFF9BD67A), 26, up = false)
         "bubbles" -> fxBubbles(t, 16)
         "lanterns" -> fxLanterns(t)
-        "caustics" -> fxUnderwater(t)
         "rays" -> fxRays(t)
         "stars" -> fxStars(t)
         "neon" -> fxNeon(t)
@@ -346,105 +373,6 @@ private fun DrawScope.fxLanterns(t: Float) {
         drawLine(Color(0xFFE8503A), Offset(lx, ly + 76f), Offset(lx, ly + 100f + sw), 2f, StrokeCap.Round, null, 1f)
     }
     fxMotes(t, Color(0xFFFFD98A), Color(0xFFFFB05A), 14, up = true)
-}
-
-/** The ocean room is the inside of a glass tank: tinted water, light shafts, fish, bubbles and glass edges. */
-private fun DrawScope.fxUnderwater(t: Float) {
-    val surf = 366f
-    // water, deeper towards the floor
-    drawRect(
-        Brush.verticalGradient(
-            listOf(Color(0xFF7FE6F2).copy(alpha = 0.30f), Color(0xFF2AA3C9).copy(alpha = 0.24f), Color(0xFF0B4F86).copy(alpha = 0.36f)),
-            startY = surf, endY = RH,
-        ),
-        Offset(0f, surf), Size(RW, RH - surf),
-    )
-    // slanting shafts of light from the surface
-    for (i in 0 until 5) {
-        val x = 40f + i * 150f + wave(t, 10f, i * 0.23f) * 26f
-        val shaft = Path().apply {
-            moveTo(x - 16f, surf); lineTo(x + 26f, surf)
-            lineTo(x + 150f + wave(t, 12f, i * 0.3f) * 30f, 1150f); lineTo(x + 30f, 1150f); close()
-        }
-        drawPath(shaft, Color.White, 0.05f + 0.03f * wave(t, 6f, i * 0.17f))
-    }
-    fxCaustics(t)
-    // fish passing behind the cats
-    val fishCols = listOf(Color(0xFFFF9A3C), Color(0xFFFFD84D), Color(0xFF6FD3FF), Color(0xFFFF7BAC))
-    for (i in 0 until 4) {
-        val period = if (i % 2 == 0) 60f else 30f
-        val dir = if (i % 2 == 0) 1f else -1f
-        val p = loop(t, period, i * 0.27f)
-        val x = if (dir > 0f) -60f + p * (RW + 120f) else RW + 60f - p * (RW + 120f)
-        val y = 470f + i * 190f + wave(t, 6f, i * 0.31f) * 16f
-        val fc = fishCols[i]
-        drawOval(fc, Offset(x - 19f, y - 9f), Size(38f, 18f), 0.55f)
-        val tail = Path().apply {
-            moveTo(x - dir * 17f, y); lineTo(x - dir * 33f, y - 11f + wave(t, 1f, i * 0.2f) * 3f)
-            lineTo(x - dir * 33f, y + 11f + wave(t, 1f, i * 0.2f) * 3f); close()
-        }
-        drawPath(tail, fc, 0.55f)
-        drawCircle(Color.White, 2.6f, Offset(x + dir * 10f, y - 2f), 0.8f)
-        drawCircle(Color(0xFF123A57), 1.2f, Offset(x + dir * 10.6f, y - 2f), 0.9f)
-    }
-    fxBubbles(t, 18)
-    // floating specks
-    for (i in 0 until 26) {
-        val x = noise(i, 11) * RW + wave(t, 12f, noise(i, 12)) * 14f
-        val y = surf + 20f + ((noise(i, 13) + t / 60f * (1f + (i % 3))) % 1f) * (RH - surf - 60f)
-        drawCircle(Color(0xFFE6FBFF), 1.2f + noise(i, 14) * 1.4f, Offset(x, y), 0.2f + 0.3f * noise(i, 15))
-    }
-    // the water surface: a bright rippling band
-    val band = Path().apply {
-        moveTo(0f, surf - 4f)
-        var x = 0f
-        while (x <= RW + 16f) { lineTo(x, surf - 4f + sin((x / 64f + t / 5f) * TAU) * 4f); x += 16f }
-        lineTo(RW, surf + 30f); lineTo(0f, surf + 30f); close()
-    }
-    drawPath(band, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.55f), Color.White.copy(alpha = 0f)), startY = surf - 8f, endY = surf + 30f))
-    val crest = Path().apply {
-        moveTo(0f, surf)
-        var x = 0f
-        while (x <= RW + 16f) { lineTo(x, surf + sin((x / 64f + t / 5f) * TAU) * 4f); x += 16f }
-    }
-    drawPath(crest, Color.White, 0.8f, Stroke(2.5f))
-    // the glass: thick edges, a long shine and a rim along the bottom
-    drawRect(Color.White, Offset(0f, surf - 20f), Size(13f, RH), 0.16f)
-    drawRect(Color.White, Offset(RW - 13f, surf - 20f), Size(13f, RH), 0.16f)
-    drawLine(Color.White, Offset(13f, surf - 20f), Offset(13f, RH), 2f, StrokeCap.Butt, null, 0.35f)
-    drawLine(Color.White, Offset(RW - 13f, surf - 20f), Offset(RW - 13f, RH), 2f, StrokeCap.Butt, null, 0.35f)
-    val shine = Path().apply { moveTo(40f, surf + 40f); lineTo(54f, surf + 40f); lineTo(46f, 980f); lineTo(34f, 980f); close() }
-    drawPath(shine, Color.White, 0.14f + 0.04f * wave(t, 12f))
-    drawRoundRect(Color.White, Offset(40f, 1010f), Size(14f, 14f), CornerRadius(7f), alpha = 0.14f)
-}
-
-private fun DrawScope.fxCaustics(t: Float) {
-    // slow ribbons of light rippling over floor and wall
-    for (i in 0 until 9) {
-        val y0 = 640f + i * 86f
-        val path = Path()
-        path.moveTo(-20f, y0)
-        var x = -20f
-        while (x < RW + 40f) {
-            val ph = (x / 120f) + t / 6f * (1f + (i % 2)) + i * 0.4f
-            path.lineTo(x + 24f, y0 + sin(ph * TAU / 2f) * 12f)
-            x += 24f
-        }
-        drawPath(path, Color(0xFFD8F6FF), 0.10f + 0.04f * wave(t, 6f, i * 0.2f), Stroke(7f))
-        drawPath(path, Color.White, 0.10f, Stroke(2f))
-    }
-    for (i in 0 until 6) {
-        val y0 = 80f + i * 90f
-        val path = Path()
-        path.moveTo(-20f, y0)
-        var x = -20f
-        while (x < RW + 40f) {
-            val ph = (x / 140f) + t / 10f + i * 0.5f
-            path.lineTo(x + 28f, y0 + sin(ph * TAU) * 9f)
-            x += 28f
-        }
-        drawPath(path, Color.White, 0.07f, Stroke(3f))
-    }
 }
 
 private fun DrawScope.fxRays(t: Float) {
