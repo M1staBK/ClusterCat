@@ -62,6 +62,7 @@ import com.example.game.RoomVariants
 import com.example.game.WallStyle
 import com.example.ui.components.CatPose
 import com.example.ui.components.CatSprite
+import com.example.ui.components.catFinish
 import com.example.ui.components.EggSprite
 import com.example.ui.components.YarnIcon
 import com.example.ui.theme.GoldCompleted
@@ -213,7 +214,7 @@ private fun stepMover(m: Mover, dt: Float, spots: List<Pair<Float, Float>>, free
                         m.laying = true
                         m.pose.rest = true
                         m.pose.sleeping = true
-                        m.timer = 6f + m.rng.nextFloat() * 3f
+                        m.timer = 3f
                     } else {
                         m.bedSlot = -1
                         m.mode = 0
@@ -501,7 +502,7 @@ internal fun RoomPlayfield(
         run {
             val cx = geom.sx(CRATE_U)
             val cy = geom.sy(CRATE_V + 0.047f)
-            Box(
+            if (crateHot) Box(
                 modifier = Modifier
                     .offset { IntOffset((cx - with(density) { 46.dp.toPx() }).toInt(), cy.toInt()) }
                     .background(if (crateHot) GoldCompleted else Color(0xFF2B2B27).copy(alpha = 0.88f), RoundedCornerShape(8.dp))
@@ -509,7 +510,7 @@ internal fun RoomPlayfield(
                     .padding(horizontal = 8.dp, vertical = 3.dp),
             ) {
                 Text(
-                    if (crateHot) "DROP HERE" else "STORAGE $storedCount/${Progression.CARRIER_CAPACITY}",
+                    "DROP HERE",
                     style = MaterialTheme.typography.labelSmall.copy(
                         color = if (crateHot) InkBlack else ParchmentCream, fontWeight = FontWeight.Bold, fontSize = 11.sp,
                     ),
@@ -562,6 +563,7 @@ internal fun RoomPlayfield(
                         pose = mover.pose,
                         headId = cat.headPart,
                         tailId = cat.tailPart,
+                        modifier = Modifier.catFinish(cat.finish),
                     )
                     if (cat.pinned) {
                         Icon(

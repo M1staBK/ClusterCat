@@ -52,6 +52,8 @@ data class CatEntity(
     val posY: Double = 0.5,
     /** Sleeping in the cat carrier instead of walking around the room. */
     val stored: Boolean = false,
+    /** 0 plain, 1 holographic, 2 gilded. */
+    val finish: Int = 0,
 ) {
     val headPart: String get() = headId.ifEmpty { speciesId }
     val bodyPart: String get() = speciesId

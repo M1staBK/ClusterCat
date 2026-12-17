@@ -261,6 +261,14 @@ class GameViewModel(
         }
     }
 
+    fun evolveCat(cat: CatEntity) {
+        viewModelScope.launch {
+            repository.evolveCat(cat.id)
+                .onSuccess { _statusBanner.value = if (it == 1) "Your cat turned Holo!" else "Your cat turned Gilded!" }
+                .onFailure { _statusBanner.value = it.message ?: "Could not evolve" }
+        }
+    }
+
     fun sacrificeCatToVoid(cat: CatEntity) {
         val profile = (profileState.value as? UiState.Success)?.data ?: return
         val catName = if (cat.isPure) CatCatalog.getCat(cat.speciesId).name else "Hybrid cat"

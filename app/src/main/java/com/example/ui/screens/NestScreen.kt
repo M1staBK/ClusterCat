@@ -80,6 +80,7 @@ import com.example.game.RoomStyles
 import com.example.game.UiState
 import com.example.ui.components.CarrierIcon
 import com.example.ui.components.CatSprite
+import com.example.ui.components.catFinish
 import com.example.ui.components.SketchyCard
 import com.example.ui.components.SketchyCloseButton
 import com.example.ui.components.VoidHoleSprite
@@ -350,6 +351,7 @@ fun NestScreen(
                                     viewModel.startBreeding(liveCat)
                                     inspectedCat = null
                                 },
+                                onEvolve = { viewModel.evolveCat(liveCat) },
                                 onDismiss = { inspectedCat = null },
                             )
                         }
@@ -758,6 +760,7 @@ private fun CatInspectorDialog(
     onSacrifice: () -> Unit,
     onStore: () -> Unit,
     onBreed: () -> Unit,
+    onEvolve: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     BackHandler { onDismiss() }
@@ -820,6 +823,7 @@ private fun CatInspectorDialog(
                     size = 130.dp,
                     headId = cat.headPart,
                     tailId = cat.tailPart,
+                    modifier = Modifier.catFinish(cat.finish),
                 )
 
                 PartChips(cat)
@@ -863,26 +867,15 @@ private fun CatInspectorDialog(
                     }
                 }
 
-                Button(
-                    onClick = onSacrifice,
-                    enabled = !cat.pinned,
-                    modifier = Modifier.fillMaxWidth().height(52.dp).testTag("yeet_void_button"),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (cat.pinned) ParchmentWarm else VoidPurple,
-                        contentColor = if (cat.pinned) InkCharcoal else ParchmentCream,
-                    ),
-                    border = BorderStroke(2.dp, InkBlack),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                if (cat.finish < 2) {
+                    Button(
+                        onClick = onEvolve,
+                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = GoldCompleted, contentColor = InkBlack),
+                        border = BorderStroke(2.dp, InkBlack),
                     ) {
-                        VoidHoleSprite(size = 28.dp)
-                        Text(
-                            text = if (cat.pinned) "Favorited (Protected)" else "Yeet into The Void (+$earnedWhiskers fish bones)",
-                            fontWeight = FontWeight.Bold,
-                        )
+                        Text(if (cat.finish == 0) "Make Holo (uses 2 twins)" else "Make Gilded (uses 3 twins)", fontWeight = FontWeight.Bold)
                     }
                 }
             }

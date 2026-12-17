@@ -343,7 +343,7 @@ class GameRepository(context: Context) {
         require(!stored.pinned) { "Pinned cats cannot be sacrificed" }
 
         val earned = listOf(stored.headPart, stored.bodyPart, stored.tailPart)
-            .maxOf { CatCatalog.getCat(it).rarity.whiskerReward }.coerceAtLeast(10L)
+            .maxOf { CatCatalog.getCat(it).rarity.whiskerReward }.coerceAtLeast(10L) * (1 shl stored.finish) // Holo pays x2, Gilded x4
 
         catsFlow.value = catsFlow.value.filterNot { it.id == cat.id }
         profileFlow.value = p.copy(
@@ -608,6 +608,21 @@ class GameRepository(context: Context) {
         }
     }
 
+    /** Feeds spare plain twins into a cat: 2 make it Holo, 3 more make a Holo cat Gilded. */
+    suspend fun evolveCat(catId: String): Result<Int> = mutate {
+        val cat = catsFlow.value.firstOrNull { it.id == catId } ?: error("Cat no longer exists")
+        check(cat.finish < 2) { "This cat is already Gilded" }
+        val need = cat.finish + 2
+        val spare = catsFlow.value.filter {
+            it.id != cat.id && !it.pinned && it.finish == 0 &&
+                it.headPart == cat.headPart && it.bodyPart == cat.bodyPart && it.tailPart == cat.tailPart
+        }.take(need).map { it.id }.toSet()
+        check(spare.size == need) { "Needs $need spare twins (same head, body and tail). You have ${spare.size}." }
+        catsFlow.value = catsFlow.value.filterNot { it.id in spare }
+            .map { if (it.id == cat.id) it.copy(finish = cat.finish + 1) else it }
+        cat.finish + 1
+    }
+
     /** Puts a cat into the carrier (stored = true) or lets it out into the room. */
     suspend fun setCatStored(catId: String, stored: Boolean): Result<Unit> = mutate {
         if (stored) {
@@ -704,6 +719,7 @@ private fun CatEntity.toJson() = JSONObject().apply {
     put("posX", posX)
     put("posY", posY)
     put("stored", stored)
+    put("finish", finish)
 }
 
 /** Returns null for cats saved by the old part-based version (they have no species). */
@@ -723,6 +739,7 @@ private fun JSONObject.toCat(): CatEntity? {
         posX = optDouble("posX", d.posX),
         posY = optDouble("posY", d.posY),
         stored = optBoolean("stored", d.stored),
+        finish = optInt("finish", 0),
     )
 }
 
