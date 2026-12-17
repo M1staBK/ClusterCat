@@ -123,6 +123,8 @@ fun NestScreen(
 
     var showGrimoire by remember { mutableStateOf(false) }
     var showDen by remember { mutableStateOf(false) }
+    var bedSheetSlot by remember { mutableStateOf<Int?>(null) }
+    var showCrateSheet by remember { mutableStateOf(false) }
     var showShop by remember { mutableStateOf(false) }
     var showStorage by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
@@ -211,6 +213,10 @@ fun NestScreen(
                         onCatToCarrier = { viewModel.storeCat(it) },
                         onCatToVoid = { viewModel.sacrificeCatToVoid(it) },
                         onCatLaidEgg = { id, slot -> viewModel.catLaidEgg(id, slot) },
+                        bedLooks = profile.bedLooks,
+                        crateLook = profile.crateLook,
+                        onBedLongPress = { bedSheetSlot = it },
+                        onCrateLongPress = { showCrateSheet = true },
                         onEggTap = { viewModel.onEggTapped(it) },
                         onRushEgg = { rushPending = it },
                         onEmptyBedTap = { slot, open ->
@@ -350,6 +356,22 @@ fun NestScreen(
                         GrimoireModal(
                             profile = profile,
                             onDismiss = { showGrimoire = false },
+                        )
+                    }
+
+                    bedSheetSlot?.let { slot ->
+                        BedSheet(
+                            slot = slot,
+                            profile = profile,
+                            onPick = { viewModel.selectBedLook(slot, it) },
+                            onDismiss = { bedSheetSlot = null },
+                        )
+                    }
+                    if (showCrateSheet) {
+                        CrateSheet(
+                            profile = profile,
+                            onPick = { viewModel.selectCrateLook(it) },
+                            onDismiss = { showCrateSheet = false },
                         )
                     }
 

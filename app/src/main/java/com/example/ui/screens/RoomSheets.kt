@@ -45,7 +45,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.game.BedLooks
 import com.example.game.CatEntity
+import com.example.game.CrateLooks
 import com.example.game.PlayerProfile
 import com.example.game.Progression
 import com.example.game.RoomStyles
@@ -175,15 +177,27 @@ internal fun DenSheet(
                         badge = if (room.season != null) (if (inSeason) "IN SEASON" else "SEASONAL") else null,
                         onClick = { if (unlocked || room.season == null) onSelectRoom(room.id) },
                     ) {
-                        Canvas(Modifier.fillMaxSize()) {
-                            val s = size.width / RW
-                            scale(s, Offset.Zero) {
-                                translate(0f, -300f) {
-                                    clipRect(0f, 300f, RW, 1100f) {
-                                        drawRoomStatic(
-                                            RoomStyles.wall(room.wallId) ?: RoomStyles.walls.first(),
-                                            RoomStyles.floor(room.floorId) ?: RoomStyles.floors.first(),
-                                        )
+                        val ctx = androidx.compose.ui.platform.LocalContext.current
+                        val rid = remember(room.id) { ctx.resources.getIdentifier("room_${room.id}", "drawable", ctx.packageName) }
+                        if (PAINTED_ROOMS && rid != 0) {
+                            androidx.compose.foundation.Image(
+                                painter = androidx.compose.ui.res.painterResource(rid),
+                                contentDescription = room.name,
+                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                alignment = androidx.compose.ui.BiasAlignment(0f, -0.05f),
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            Canvas(Modifier.fillMaxSize()) {
+                                val s = size.width / RW
+                                scale(s, Offset.Zero) {
+                                    translate(0f, -300f) {
+                                        clipRect(0f, 300f, RW, 1100f) {
+                                            drawRoomStatic(
+                                                RoomStyles.wall(room.wallId) ?: RoomStyles.walls.first(),
+                                                RoomStyles.floor(room.floorId) ?: RoomStyles.floors.first(),
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -594,6 +608,95 @@ internal fun SettingsDialog(
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),
                 )
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------------ bed and carrier looks
+
+/** Hold a bed: pick another look for it, or buy a new one. */
+@Composable
+internal fun BedSheet(
+    slot: Int,
+    profile: PlayerProfile,
+    onPick: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val current = profile.bedLooks.getOrElse(slot) { BedLooks.defaults[slot] }
+    SheetFrame(
+        title = "Bed ${slot + 1}",
+        subtitle = "Pick how this bed looks. What you buy stays yours and works on every bed.",
+        onDismiss = onDismiss,
+    ) {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(2),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            items(BedLooks.all, key = { it.id }) { look ->
+                StyleTile(
+                    name = look.name,
+                    selected = current == look.id,
+                    owned = BedLooks.owns(look, profile),
+                    price = look.cost,
+                    premium = look.premium,
+                    note = "",
+                    onClick = { onPick(look.id) },
+                ) {
+                    Box(Modifier.fillMaxSize().background(Color(0xFFD9CDB8)), contentAlignment = Alignment.Center) {
+                        com.example.ui.screens.BedSprite(
+                            look = look,
+                            locked = false,
+                            modifier = Modifier.fillMaxWidth(0.8f).aspectRatio(1f / 0.62f),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Hold the carrier: dye it another colour, or buy a new one. */
+@Composable
+internal fun CrateSheet(
+    profile: PlayerProfile,
+    onPick: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val rid = remember(profile.roomId) { ctx.resources.getIdentifier("crate_${profile.roomId}", "drawable", ctx.packageName) }
+    SheetFrame(
+        title = "Cat carrier",
+        subtitle = "Pick a colour for the storage carrier. What you buy stays yours.",
+        onDismiss = onDismiss,
+    ) {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(2),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            items(CrateLooks.all, key = { it.id }) { look ->
+                StyleTile(
+                    name = look.name,
+                    selected = profile.crateLook == look.id,
+                    owned = CrateLooks.owns(look, profile),
+                    price = look.cost,
+                    premium = look.premium,
+                    note = "",
+                    onClick = { onPick(look.id) },
+                ) {
+                    Box(Modifier.fillMaxSize().background(Color(0xFFD9CDB8)), contentAlignment = Alignment.Center) {
+                        if (rid != 0) {
+                            androidx.compose.foundation.Image(
+                                painter = androidx.compose.ui.res.painterResource(rid),
+                                contentDescription = look.name,
+                                colorFilter = if (look.id == "orig") null else dyeFilter(look.tint),
+                                modifier = Modifier.fillMaxWidth(0.9f),
+                            )
+                        }
+                    }
+                }
             }
         }
     }

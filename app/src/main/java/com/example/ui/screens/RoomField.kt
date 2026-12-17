@@ -94,8 +94,8 @@ private val BED_V = floatArrayOf(0.579f, 0.725f, 0.722f, 0.943f)
 
 /** The storage crate painted into the back-right corner of every room. */
 // the painted carrier sits at the right of the back wall; the drawn one a bit further in
-private val CRATE_U = if (PAINTED_ROOMS) 0.795f else 0.600f
-private val CRATE_V = if (PAINTED_ROOMS) 0.475f else 0.497f
+private val CRATE_U = if (PAINTED_ROOMS) 0.784f else 0.600f
+private val CRATE_V = if (PAINTED_ROOMS) 0.453f else 0.497f
 
 private fun floorLeft(v: Float) = 0.07f
 private fun floorRight(v: Float) = 0.93f
@@ -108,7 +108,7 @@ private fun inBed(u: Float, v: Float): Boolean {
     for (i in 0 until 4) {
         val a = (u - BED_U[i]) / 0.16f
         val b = (v - (BED_V[i] + 0.012f)) / 0.058f
-        if (kotlin.math.abs(a) + kotlin.math.abs(b) < 1f) return true
+        if (a * a + b * b < 1f) return true
     }
     return false
 }
@@ -321,6 +321,10 @@ internal fun RoomPlayfield(
     onRushEgg: (EggEntity) -> Unit,
     onEmptyBedTap: (slot: Int, open: Boolean) -> Unit,
     onCatLaidEgg: (catId: String, slot: Int) -> Unit = { _, _ -> },
+    bedLooks: List<String> = com.example.game.BedLooks.defaults,
+    crateLook: String = "orig",
+    onBedLongPress: (slot: Int) -> Unit = {},
+    onCrateLongPress: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val geom = remember { FieldGeom() }
@@ -383,6 +387,8 @@ internal fun RoomPlayfield(
         label = "voidOpen",
     )
     val tapCrate by rememberUpdatedState(onCrateTap)
+    val longCrate by rememberUpdatedState(onCrateLongPress)
+    val longBed by rememberUpdatedState(onBedLongPress)
     var crateHot by remember { mutableStateOf(false) }
     val tapEgg by rememberUpdatedState(onEggTap)
     val tapBed by rememberUpdatedState(onEmptyBedTap)
@@ -422,6 +428,7 @@ internal fun RoomPlayfield(
             crateHot = crateHot,
             voidHot = voidHot,
             voidOpen = voidOpen,
+            crateLookId = crateLook,
             zoom = geom.scale,
             offX = geom.offX,
             offY = geom.offY,
@@ -430,8 +437,8 @@ internal fun RoomPlayfield(
         // ------------------------------------------------------------- beds and eggs
         val eggPx = IMG_W * geom.scale * 0.115f
         val eggDp = with(density) { eggPx.toDp() }
-        val bedWPx = IMG_W * geom.scale * 0.31f
-        val bedHPx = bedWPx * 0.60f
+        val bedWPx = IMG_W * geom.scale * 0.34f
+        val bedHPx = bedWPx * 0.62f
         val bedWDp = with(density) { bedWPx.toDp() }
         val bedHDp = with(density) { bedHPx.toDp() }
         val firstFree = (0 until bedsOpen).firstOrNull { slot -> eggs.none { it.slotIndex == slot } }
@@ -442,10 +449,10 @@ internal fun RoomPlayfield(
             val open = slot < bedsOpen
             Box(
                 modifier = Modifier
-                    .offset { IntOffset((cx - bedWPx / 2f).toInt(), (cy - bedHPx * 0.5f).toInt()) }
+                    .offset { IntOffset((cx - bedWPx / 2f).toInt(), (cy - bedHPx * 0.62f).toInt()) }
                     .size(bedWDp, bedHDp),
             ) {
-                BedSprite(roomId = roomId, dim = !open, modifier = Modifier.fillMaxSize())
+                BedSprite(look = com.example.game.BedLooks.get(bedLooks.getOrElse(slot) { com.example.game.BedLooks.defaults[slot] }), locked = !open, modifier = Modifier.fillMaxSize())
             }
             if (egg != null) {
                 val remainingMs = (egg.readyAtEpochMs - nowEpochMs).coerceAtLeast(0L)
@@ -493,7 +500,7 @@ internal fun RoomPlayfield(
         // storage crate label (the crate itself is part of the picture)
         run {
             val cx = geom.sx(CRATE_U)
-            val cy = geom.sy(CRATE_V + 0.012f)
+            val cy = geom.sy(CRATE_V + 0.047f)
             Box(
                 modifier = Modifier
                     .offset { IntOffset((cx - with(density) { 46.dp.toPx() }).toInt(), cy.toInt()) }
@@ -609,8 +616,8 @@ internal fun RoomPlayfield(
                             }
                         }
                         if (hit == null) {
-                            val a = (start.x - geom.sx(CRATE_U)) / (IMG_W * geom.scale * 0.11f)
-                            val b = (start.y - geom.sy(CRATE_V - 0.03f)) / (IMG_H * geom.scale * 0.045f)
+                            val a = (start.x - geom.sx(CRATE_U)) / (IMG_W * geom.scale * 0.13f)
+                            val b = (start.y - geom.sy(CRATE_V)) / (IMG_H * geom.scale * 0.05f)
                             if (a * a + b * b < 1f) hit = Hit.OnCrate
                         }
 
@@ -645,26 +652,20 @@ internal fun RoomPlayfield(
                                 }
                             }
                             is Hit.OnCrate -> {
-                                var moved = false
-                                while (true) {
-                                    val ev = awaitPointerEvent()
-                                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                                    if ((ch.position - start).getDistance() > viewConfiguration.touchSlop) moved = true
-                                    if (!ch.pressed) break
+                                when (tapOrHold(down.id, start, viewConfiguration.touchSlop, viewConfiguration.longPressTimeoutMillis)) {
+                                    0 -> tapCrate()
+                                    2 -> { longCrate(); waitLift(down.id) }
+                                    else -> waitLift(down.id)
                                 }
-                                if (!moved) tapCrate()
                             }
                             is Hit.OnBed -> {
-                                var moved = false
-                                while (true) {
-                                    val ev = awaitPointerEvent()
-                                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                                    if ((ch.position - start).getDistance() > viewConfiguration.touchSlop) moved = true
-                                    if (!ch.pressed) break
-                                }
-                                if (!moved) {
-                                    val egg = eggsNow.firstOrNull { it.slotIndex == h.slot }
-                                    if (egg != null) tapEgg(egg) else tapBed(h.slot, h.slot < bedsNow)
+                                when (tapOrHold(down.id, start, viewConfiguration.touchSlop, viewConfiguration.longPressTimeoutMillis)) {
+                                    0 -> {
+                                        val egg = eggsNow.firstOrNull { it.slotIndex == h.slot }
+                                        if (egg != null) tapEgg(egg) else tapBed(h.slot, h.slot < bedsNow)
+                                    }
+                                    2 -> { longBed(h.slot); waitLift(down.id) }
+                                    else -> waitLift(down.id)
                                 }
                             }
                             is Hit.OnCat -> {
@@ -785,5 +786,33 @@ private fun fmtWait(ms: Long): String {
         h > 0 -> "${h}h ${m.toString().padStart(2, '0')}m"
         m > 0 -> "${m}m ${sec.toString().padStart(2, '0')}s"
         else -> "${sec}s"
+    }
+}
+
+/** Finger down on something: 0 = quick tap, 1 = finger moved away, 2 = held long enough. */
+private suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.tapOrHold(
+    id: androidx.compose.ui.input.pointer.PointerId,
+    start: androidx.compose.ui.geometry.Offset,
+    slop: Float,
+    holdMs: Long,
+): Int {
+    val r = kotlinx.coroutines.withTimeoutOrNull(holdMs) {
+        while (true) {
+            val ev = awaitPointerEvent()
+            val ch = ev.changes.firstOrNull { it.id == id } ?: return@withTimeoutOrNull 1
+            if ((ch.position - start).getDistance() > slop) return@withTimeoutOrNull 1
+            if (!ch.pressed) return@withTimeoutOrNull 0
+        }
+        @Suppress("UNREACHABLE_CODE")
+        1
+    }
+    return r ?: 2
+}
+
+private suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.waitLift(id: androidx.compose.ui.input.pointer.PointerId) {
+    while (true) {
+        val ev = awaitPointerEvent()
+        val ch = ev.changes.firstOrNull { it.id == id } ?: break
+        if (!ch.pressed) break
     }
 }

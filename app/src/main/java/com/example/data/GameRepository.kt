@@ -2,7 +2,9 @@ package com.example.data
 
 import android.content.Context
 import android.util.Log
+import com.example.game.BedLooks
 import com.example.game.CatCatalog
+import com.example.game.CrateLooks
 import com.example.game.CatEntity
 import com.example.game.CatGenetics
 import com.example.game.EggEntity
@@ -495,6 +497,36 @@ class GameRepository(context: Context) {
         }
     }
 
+    /** Puts a bed look on bed [slot], buying it first if needed. Returns what was spent. */
+    suspend fun setBedLook(slot: Int, id: String): Result<Long> = mutate {
+        val p = currentProfile()
+        require(slot in 0..3) { "Unknown bed" }
+        val look = BedLooks.find(id) ?: error("Unknown bed look")
+        var next = p
+        var spent = 0L
+        if (!BedLooks.owns(look, p)) {
+            next = p.pay(look.cost, look.premium, "that bed").copy(unlockedRooms = (p.unlockedRooms + BedLooks.key(id)).distinct())
+            spent = look.cost
+        }
+        val list = List(4) { i -> next.bedLooks.getOrNull(i) ?: BedLooks.defaults[i] }.toMutableList()
+        list[slot] = id
+        profileFlow.value = next.copy(bedLooks = list)
+        spent
+    }
+
+    suspend fun setCrateLook(id: String): Result<Long> = mutate {
+        val p = currentProfile()
+        val look = CrateLooks.find(id) ?: error("Unknown carrier look")
+        var next = p
+        var spent = 0L
+        if (!CrateLooks.owns(look, p)) {
+            next = p.pay(look.cost, look.premium, "that carrier").copy(unlockedRooms = (p.unlockedRooms + CrateLooks.key(id)).distinct())
+            spent = look.cost
+        }
+        profileFlow.value = next.copy(crateLook = id)
+        spent
+    }
+
     /** Picks a wall (buying it first if needed). Returns what was spent. */
     suspend fun selectWall(id: String): Result<Long> = mutate {
         val p = currentProfile()
@@ -624,6 +656,8 @@ private fun PlayerProfile.toJson() = JSONObject().apply {
     put("wallId", wallId)
     put("floorId", floorId)
     put("decor", JSONArray(decor))
+    put("bedLooks", JSONArray(bedLooks))
+    put("crateLook", crateLook)
 }
 
 private fun JSONObject.toProfile(): PlayerProfile {
@@ -651,6 +685,10 @@ private fun JSONObject.toProfile(): PlayerProfile {
         decor = optJSONArray("decor").toStringList().let { list ->
             List(3) { i -> list.getOrNull(i)?.takeIf { RoomStyles.decor(it) != null } ?: "" }
         },
+        bedLooks = optJSONArray("bedLooks").toStringList().let { list ->
+            List(4) { i -> list.getOrNull(i)?.takeIf { BedLooks.find(it) != null } ?: BedLooks.defaults[i] }
+        },
+        crateLook = optString("crateLook", "orig").let { if (CrateLooks.find(it) != null) it else "orig" },
     )
 }
 

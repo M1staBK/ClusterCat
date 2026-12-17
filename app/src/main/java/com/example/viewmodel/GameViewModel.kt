@@ -453,6 +453,10 @@ class GameViewModel(
         }
     }
 
+    fun selectBedLook(slot: Int, id: String) = styleCall("Bed") { repository.setBedLook(slot, id) }
+
+    fun selectCrateLook(id: String) = styleCall("Carrier") { repository.setCrateLook(id) }
+
     fun selectWall(id: String) = styleCall("Wall") { repository.selectWall(id) }
 
     fun selectFloor(id: String) = styleCall("Floor") { repository.selectFloor(id) }

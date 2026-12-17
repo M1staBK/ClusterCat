@@ -27,6 +27,9 @@ data class PlayerProfile(
     val floorId: String = "",
     /** What stands in the three decoration spots: left, right, wall. Empty = nothing. */
     val decor: List<String> = listOf("", "", ""),
+    /** Look of each of the four beds (see [BedLooks]) and of the storage carrier (see [CrateLooks]). */
+    val bedLooks: List<String> = BedLooks.defaults,
+    val crateLook: String = "orig",
 )
 
 /**

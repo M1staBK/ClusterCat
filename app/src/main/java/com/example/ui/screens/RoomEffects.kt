@@ -15,7 +15,12 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
@@ -33,16 +38,63 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import com.example.game.BedLook
+import com.example.game.CrateLooks
 import com.example.game.FloorStyle
 import com.example.game.WallStyle
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.graphics.Canvas as GfxCanvas
 
 private const val TAU = 2f * PI.toFloat()
+
+// sprites cut out of the painted backgrounds (all backgrounds are 1008 x 2052 pixels)
+private const val IMG_PX_W = 1008f
+private const val IMG_PX_H = 2052f
+private const val FLAP_X0 = 270f
+private const val FLAP_Y0 = 795f
+private const val FLAP_W = 140f
+private const val FLAP_H = 130f
+private const val CRATE_X0 = 630f
+private const val CRATE_Y0 = 820f
+private const val CRATE_W = 330f
+private const val CRATE_H = 220f
+
+/** The flap panel of each painted room: left, top, right, bottom in image pixels. */
+private val FLAP_BOX: Map<String, FloatArray> = mapOf(
+    "attic" to floatArrayOf(299f, 841f, 369f, 894f),
+    "winter" to floatArrayOf(302f, 832f, 367f, 905f),
+    "valentine" to floatArrayOf(302f, 815f, 374f, 899f),
+    "neon" to floatArrayOf(297f, 830f, 371f, 900f),
+    "sunset" to floatArrayOf(291f, 835f, 368f, 900f),
+    "summer" to floatArrayOf(298f, 819f, 373f, 901f),
+    "sage" to floatArrayOf(291f, 820f, 373f, 897f),
+    "ocean" to floatArrayOf(288f, 824f, 372f, 896f),
+    "halloween" to floatArrayOf(286f, 823f, 372f, 896f),
+    "night" to floatArrayOf(282f, 821f, 371f, 897f),
+    "christmas" to floatArrayOf(301f, 826f, 371f, 901f),
+)
+
+/** Colour filter that dyes a picture: everything becomes shades of [tint] (black outlines stay black). */
+internal fun dyeFilter(tint: Long): ColorFilter {
+    val c = Color(tint)
+    val g = 1.28f
+    val lr = 0.30f; val lg = 0.59f; val lb = 0.11f
+    return ColorFilter.colorMatrix(
+        ColorMatrix(
+            floatArrayOf(
+                g * c.red * lr, g * c.red * lg, g * c.red * lb, 0f, 0f,
+                g * c.green * lr, g * c.green * lg, g * c.green * lb, 0f, 0f,
+                g * c.blue * lr, g * c.blue * lg, g * c.blue * lb, 0f, 0f,
+                0f, 0f, 0f, 1f, 0f,
+            ),
+        ),
+    )
+}
 private fun wave(t: Float, period: Float, phase: Float = 0f) = sin((t / period + phase) * TAU)
 
 /** 0..1 position in a loop that repeats every [period] seconds (period must divide 60). */
@@ -78,6 +130,7 @@ internal fun RoomLayers(
     crateHot: Boolean,
     voidHot: Boolean = false,
     voidOpen: Float = 0f,
+    crateLookId: String = "orig",
     zoom: Float,
     offX: Float,
     offY: Float,
@@ -93,6 +146,19 @@ internal fun RoomLayers(
             if (painted) ImageBitmap.imageResource(context.resources, paintedId) else renderStatic(wall, floor)
         }
     }
+    val crateSprite by produceState<ImageBitmap?>(null, roomId) {
+        value = withContext(Dispatchers.Default) {
+            val id = context.resources.getIdentifier("crate_$roomId", "drawable", context.packageName)
+            if (id != 0) ImageBitmap.imageResource(context.resources, id) else null
+        }
+    }
+    val flapSprite by produceState<ImageBitmap?>(null, roomId) {
+        value = withContext(Dispatchers.Default) {
+            val id = context.resources.getIdentifier("flap_$roomId", "drawable", context.packageName)
+            if (id != 0) ImageBitmap.imageResource(context.resources, id) else null
+        }
+    }
+    val crateDye = remember(crateLookId) { if (crateLookId == "orig") null else dyeFilter(CrateLooks.get(crateLookId).tint) }
     val transition = rememberInfiniteTransition(label = "room")
     val clock by transition.animateFloat(
         initialValue = 0f,
@@ -112,6 +178,23 @@ internal fun RoomLayers(
                 filterQuality = FilterQuality.Medium,
             )
         }
+        if (painted) {
+            val sx = ((RW * zoom).toInt() + 1) / IMG_PX_W
+            val sy = ((RH * zoom).toInt() + 1) / IMG_PX_H
+            val ox = offX.toInt().toFloat()
+            val oy = offY.toInt().toFloat()
+            val cs = crateSprite
+            if (cs != null && crateDye != null) {
+                drawImage(
+                    image = cs,
+                    dstOffset = IntOffset((ox + CRATE_X0 * sx).roundToInt(), (oy + CRATE_Y0 * sy).roundToInt()),
+                    dstSize = IntSize((CRATE_W * sx).roundToInt() + 1, (CRATE_H * sy).roundToInt() + 1),
+                    colorFilter = crateDye,
+                    filterQuality = FilterQuality.Medium,
+                )
+            }
+            drawFlap(flapSprite, FLAP_BOX[roomId], voidOpen, voidHot, clock, ox, oy, sx, sy)
+        }
         translate(offX, offY) {
             scale(zoom, Offset.Zero) {
                 val t = clock
@@ -121,13 +204,11 @@ internal fun RoomLayers(
                     drawDecorSlot(decor.getOrElse(0) { "" }, 0, t, roomId)
                     drawDecorSlot(decor.getOrElse(1) { "" }, 1, t, roomId)
                     drawCrate(crateX, crateY, crateHot, t)
-                } else {
-                    drawVoidFlap(t, voidHot, voidOpen)
                 }
                 if (painted && crateHot) {
                     // the painted carrier is the drop target: ring it in gold while a cat is dragged over it
                     val pulse = 0.5f + 0.5f * wave(t, 1f)
-                    drawOval(Color(0xFFF5C947), Offset(crateX - 110f, crateY - 120f), Size(220f, 150f), 0.5f + 0.4f * pulse, Stroke(5f))
+                    drawOval(Color(0xFFF5C947), Offset(crateX - 120f, crateY - 78f), Size(240f, 156f), 0.5f + 0.4f * pulse, Stroke(5f))
                 }
                 drawFx(fx, t)
             }
@@ -157,7 +238,7 @@ private fun DrawScope.drawFx(fx: String, t: Float) {
         "pollen" -> fxMotes(t, Color(0xFFE8F5A0), Color(0xFF9BD67A), 26, up = false)
         "bubbles" -> fxBubbles(t, 16)
         "lanterns" -> fxLanterns(t)
-        "caustics" -> { fxCaustics(t); fxBubbles(t, 10) }
+        "caustics" -> fxUnderwater(t)
         "rays" -> fxRays(t)
         "stars" -> fxStars(t)
         "neon" -> fxNeon(t)
@@ -233,6 +314,76 @@ private fun DrawScope.fxLanterns(t: Float) {
         drawLine(Color(0xFFE8503A), Offset(lx, ly + 76f), Offset(lx, ly + 100f + sw), 2f, StrokeCap.Round, null, 1f)
     }
     fxMotes(t, Color(0xFFFFD98A), Color(0xFFFFB05A), 14, up = true)
+}
+
+/** The ocean room is the inside of a glass tank: tinted water, light shafts, fish, bubbles and glass edges. */
+private fun DrawScope.fxUnderwater(t: Float) {
+    val surf = 366f
+    // water, deeper towards the floor
+    drawRect(
+        Brush.verticalGradient(
+            listOf(Color(0xFF7FE6F2).copy(alpha = 0.30f), Color(0xFF2AA3C9).copy(alpha = 0.24f), Color(0xFF0B4F86).copy(alpha = 0.36f)),
+            startY = surf, endY = RH,
+        ),
+        Offset(0f, surf), Size(RW, RH - surf),
+    )
+    // slanting shafts of light from the surface
+    for (i in 0 until 5) {
+        val x = 40f + i * 150f + wave(t, 10f, i * 0.23f) * 26f
+        val shaft = Path().apply {
+            moveTo(x - 16f, surf); lineTo(x + 26f, surf)
+            lineTo(x + 150f + wave(t, 12f, i * 0.3f) * 30f, 1150f); lineTo(x + 30f, 1150f); close()
+        }
+        drawPath(shaft, Color.White, 0.05f + 0.03f * wave(t, 6f, i * 0.17f))
+    }
+    fxCaustics(t)
+    // fish passing behind the cats
+    val fishCols = listOf(Color(0xFFFF9A3C), Color(0xFFFFD84D), Color(0xFF6FD3FF), Color(0xFFFF7BAC))
+    for (i in 0 until 4) {
+        val period = if (i % 2 == 0) 60f else 30f
+        val dir = if (i % 2 == 0) 1f else -1f
+        val p = loop(t, period, i * 0.27f)
+        val x = if (dir > 0f) -60f + p * (RW + 120f) else RW + 60f - p * (RW + 120f)
+        val y = 470f + i * 190f + wave(t, 6f, i * 0.31f) * 16f
+        val fc = fishCols[i]
+        drawOval(fc, Offset(x - 19f, y - 9f), Size(38f, 18f), 0.55f)
+        val tail = Path().apply {
+            moveTo(x - dir * 17f, y); lineTo(x - dir * 33f, y - 11f + wave(t, 1f, i * 0.2f) * 3f)
+            lineTo(x - dir * 33f, y + 11f + wave(t, 1f, i * 0.2f) * 3f); close()
+        }
+        drawPath(tail, fc, 0.55f)
+        drawCircle(Color.White, 2.6f, Offset(x + dir * 10f, y - 2f), 0.8f)
+        drawCircle(Color(0xFF123A57), 1.2f, Offset(x + dir * 10.6f, y - 2f), 0.9f)
+    }
+    fxBubbles(t, 18)
+    // floating specks
+    for (i in 0 until 26) {
+        val x = noise(i, 11) * RW + wave(t, 12f, noise(i, 12)) * 14f
+        val y = surf + 20f + ((noise(i, 13) + t / 60f * (1f + (i % 3))) % 1f) * (RH - surf - 60f)
+        drawCircle(Color(0xFFE6FBFF), 1.2f + noise(i, 14) * 1.4f, Offset(x, y), 0.2f + 0.3f * noise(i, 15))
+    }
+    // the water surface: a bright rippling band
+    val band = Path().apply {
+        moveTo(0f, surf - 4f)
+        var x = 0f
+        while (x <= RW + 16f) { lineTo(x, surf - 4f + sin((x / 64f + t / 5f) * TAU) * 4f); x += 16f }
+        lineTo(RW, surf + 30f); lineTo(0f, surf + 30f); close()
+    }
+    drawPath(band, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.55f), Color.White.copy(alpha = 0f)), startY = surf - 8f, endY = surf + 30f))
+    val crest = Path().apply {
+        moveTo(0f, surf)
+        var x = 0f
+        while (x <= RW + 16f) { lineTo(x, surf + sin((x / 64f + t / 5f) * TAU) * 4f); x += 16f }
+    }
+    drawPath(crest, Color.White, 0.8f, Stroke(2.5f))
+    // the glass: thick edges, a long shine and a rim along the bottom
+    drawRect(Color.White, Offset(0f, surf - 20f), Size(13f, RH), 0.16f)
+    drawRect(Color.White, Offset(RW - 13f, surf - 20f), Size(13f, RH), 0.16f)
+    drawLine(Color.White, Offset(13f, surf - 20f), Offset(13f, RH), 2f, StrokeCap.Butt, null, 0.35f)
+    drawLine(Color.White, Offset(RW - 13f, surf - 20f), Offset(RW - 13f, RH), 2f, StrokeCap.Butt, null, 0.35f)
+    val shine = Path().apply { moveTo(40f, surf + 40f); lineTo(54f, surf + 40f); lineTo(46f, 980f); lineTo(34f, 980f); close() }
+    drawPath(shine, Color.White, 0.14f + 0.04f * wave(t, 12f))
+    drawRoundRect(Color.White, Offset(40f, 1010f), Size(14f, 14f), CornerRadius(7f), alpha = 0.14f)
 }
 
 private fun DrawScope.fxCaustics(t: Float) {
@@ -392,102 +543,147 @@ private fun DrawScope.fxHearts(t: Float) {
 
 // ------------------------------------------------------------------ beds
 
-/** A square cat bed seen in perspective: cream rim with brown dots, brown mat. Locked beds are grey with a lock. */
+/** A cat bed (cushion with ears, or a wicker basket) drawn to fit the box it is given. Locked beds are muted. */
 @Composable
-internal fun BedSprite(roomId: String, dim: Boolean, level: Int = 0, modifier: Modifier = Modifier) {
-    val neon = roomId == "neon"
+internal fun BedSprite(look: BedLook, locked: Boolean, modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
-        val lw = (w * 0.012f).coerceAtLeast(1.5f)
-        fun diamond(x0: Float, y0: Float, x1: Float, y1: Float, yOff: Float = 0f) = Path().apply {
-            moveTo((x0 + x1) / 2f, y0 + yOff)
-            lineTo(x1, (y0 + y1) / 2f + yOff)
-            lineTo((x0 + x1) / 2f, y1 + yOff)
-            lineTo(x0, (y0 + y1) / 2f + yOff)
-            close()
+        val ink = Color(0xFF3B2A22)
+        val lw = (w * 0.013f).coerceAtLeast(1.6f)
+        val gray = Color(0xFF8C8C92)
+        fun tone(c: Color, f: Float): Color {
+            val d = Color(c.red * f, c.green * f, c.blue * f, c.alpha)
+            return if (locked) lerp(d, gray, 0.38f).let { Color(it.red * 0.8f, it.green * 0.8f, it.blue * 0.8f, 1f) } else d
         }
-        val rimC = if (dim) Color(0xFFB8B8BC) else if (neon) Color(0xFF4B2F80) else Color(0xFFF4E9D3)
-        val sideC = if (dim) Color(0xFF8E8E93) else if (neon) Color(0xFF2A1A4D) else Color(0xFFD9C6A3)
-        val matC = if (dim) Color(0xFF9D9DA2) else if (neon) Color(0xFF140C28) else Color(0xFF8A5E3F)
-        val lineC = if (dim) Color(0xFF5E5E63) else if (neon) Color(0xFFC08BFF) else Color(0xFF5B3A26)
-        // shadow
-        drawPath(diamond(w * 0.02f, h * 0.10f, w * 0.98f, h * 0.98f, h * 0.02f), Color.Black.copy(alpha = 0.18f))
-        // thickness
-        drawPath(diamond(0f, 0.04f * h, w, 0.90f * h, h * 0.07f), sideC)
-        drawPath(diamond(0f, 0.04f * h, w, 0.90f * h, h * 0.07f), lineC, style = Stroke(lw))
-        // rim
-        val rim = diamond(0f, 0.04f * h, w, 0.90f * h)
-        drawPath(rim, rimC)
-        // dots along the rim
-        if (!dim) {
-            val dotC = if (neon) Color(0xFFC08BFF) else Color(0xFF8A5E3F)
-            // dots on the rim, midway between the outer and inner diamond edges
-            val ox = w * 0.5f; val oy = h * 0.47f
-            val corners = listOf(
-                Offset(ox, h * 0.10f), Offset(w * 0.93f, oy), Offset(ox, h * 0.84f), Offset(w * 0.07f, oy),
-            )
-            for (k in 0 until 4) {
-                val p0 = corners[k]; val p1 = corners[(k + 1) % 4]
-                for (i in 0 until 4) {
-                    val f = (i + 0.5f) / 4f
-                    drawCircle(dotC, w * 0.016f, Offset(p0.x + (p1.x - p0.x) * f, p0.y + (p1.y - p0.y) * f))
-                }
+        val rim = tone(Color(look.rim), 1f)
+        val rimDark = tone(Color(look.rim), 0.82f)
+        val inner = tone(Color(look.inner), 1f)
+        val innerDark = tone(Color(look.inner), 0.86f)
+        if (look.kind == "basket") {
+            drawOval(rimDark, Offset(0f, 0.30f * h), Size(w, 0.68f * h))
+            drawOval(ink, Offset(0f, 0.30f * h), Size(w, 0.68f * h), style = Stroke(lw))
+            drawOval(rim, Offset(0f, 0.10f * h), Size(w, 0.72f * h))
+            val weave = tone(Color(look.rim), 0.66f)
+            for (i in 0 until 22) {
+                val a = i / 22f * TAU
+                val bx = w * 0.5f + cos(a) * w * 0.455f
+                val by = h * 0.46f + sin(a) * h * 0.325f
+                drawLine(weave, Offset(bx - cos(a + 1.57f) * w * 0.02f, by - sin(a + 1.57f) * h * 0.02f),
+                    Offset(bx + cos(a + 1.57f) * w * 0.02f, by + sin(a + 1.57f) * h * 0.02f), lw * 1.2f, StrokeCap.Round)
             }
-        }
-        // mat
-        drawPath(diamond(w * 0.14f, h * 0.17f, w * 0.86f, h * 0.77f), matC)
-        drawPath(diamond(w * 0.14f, h * 0.17f, w * 0.86f, h * 0.77f), lineC.copy(alpha = 0.6f), style = Stroke(lw * 0.8f))
-        drawPath(rim, lineC, style = Stroke(lw))
-        if (dim) {
-            // padlock
-            val cx = w / 2f
-            val cy = h * 0.47f
-            val r = w * 0.06f
-            drawRoundRect(Color(0xFF4A4A50), Offset(cx - r, cy - r * 0.2f), Size(r * 2f, r * 1.6f), androidx.compose.ui.geometry.CornerRadius(r * 0.3f))
-            drawArc(Color(0xFF4A4A50), 180f, 180f, false, Offset(cx - r * 0.65f, cy - r * 1.3f), Size(r * 1.3f, r * 1.4f), style = Stroke(r * 0.35f))
+            drawOval(ink, Offset(0f, 0.10f * h), Size(w, 0.72f * h), style = Stroke(lw))
+            drawOval(innerDark, Offset(0.11f * w, 0.19f * h), Size(0.78f * w, 0.52f * h))
+            drawOval(inner, Offset(0.13f * w, 0.25f * h), Size(0.74f * w, 0.44f * h))
+            drawOval(ink.copy(alpha = 0.6f), Offset(0.11f * w, 0.19f * h), Size(0.78f * w, 0.52f * h), style = Stroke(lw * 0.8f))
+        } else {
+            // two ears behind the cushion
+            fun ear(mirror: Boolean, c: Color, inset: Float) {
+                fun x(v: Float) = if (mirror) w * (1f - v) else w * v
+                val path = Path().apply {
+                    moveTo(x(0.09f + inset), h * (0.50f - inset * 0.2f))
+                    quadraticCurveToCompat(x(0.07f + inset), h * (0.16f + inset), x(0.20f), h * (0.02f + inset * 1.4f))
+                    quadraticCurveToCompat(x(0.31f), h * (0.10f + inset), x(0.40f - inset), h * 0.30f)
+                    close()
+                }
+                drawPath(path, c)
+                if (inset == 0f) drawPath(path, ink, style = Stroke(lw, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+            }
+            ear(false, rim, 0f); ear(true, rim, 0f)
+            ear(false, inner, 0.035f); ear(true, inner, 0.035f)
+            drawOval(rimDark, Offset(0f, 0.30f * h), Size(w, 0.70f * h))
+            drawOval(ink, Offset(0f, 0.30f * h), Size(w, 0.70f * h), style = Stroke(lw))
+            drawOval(rim, Offset(0f, 0.18f * h), Size(w, 0.68f * h))
+            drawArc(Color.White.copy(alpha = if (locked) 0.12f else 0.32f), 195f, 70f, false, Offset(0.04f * w, 0.21f * h), Size(0.92f * w, 0.60f * h), style = Stroke(lw * 2f, cap = StrokeCap.Round))
+            drawOval(ink, Offset(0f, 0.18f * h), Size(w, 0.68f * h), style = Stroke(lw))
+            drawOval(innerDark, Offset(0.12f * w, 0.28f * h), Size(0.76f * w, 0.46f * h))
+            drawOval(inner, Offset(0.14f * w, 0.34f * h), Size(0.72f * w, 0.36f * h))
+            drawOval(ink.copy(alpha = 0.55f), Offset(0.12f * w, 0.28f * h), Size(0.76f * w, 0.46f * h), style = Stroke(lw * 0.8f))
+            if (look.glow && !locked) {
+                drawOval(Color(0xFFC08BFF).copy(alpha = 0.7f), Offset(0f, 0.18f * h), Size(w, 0.68f * h), style = Stroke(lw * 2.4f))
+            }
         }
     }
 }
 
+private fun Path.quadraticCurveToCompat(x1: Float, y1: Float, x2: Float, y2: Float) = quadraticTo(x1, y1, x2, y2)
 
-/** The cat flap is The Void: the painted flap swings up as a cat comes near and shows a swirling hole. */
-private fun DrawScope.drawVoidFlap(t: Float, hot: Boolean, open: Float) {
-    if (open <= 0.01f) return
-    val cx = VOID_U * RW
-    val cy = VOID_V * RH
-    val w = 54f
-    val h = 42f
-    val top = cy - h / 2f
-    val vh = h * open
-    // the hole grows from the top as the flap lifts
-    drawRoundRect(Color(0xFF1A0B2E), Offset(cx - w / 2f, top), Size(w, vh), androidx.compose.ui.geometry.CornerRadius(5f))
+/**
+ * The painted cat flap swings up on its hinge as a cat comes near. The void waits behind it, so
+ * the hole shows while the flap is lifted and is hidden again when it drops.
+ */
+private fun DrawScope.drawFlap(
+    sprite: ImageBitmap?,
+    box: FloatArray?,
+    open: Float,
+    hot: Boolean,
+    t: Float,
+    ox: Float,
+    oy: Float,
+    sx: Float,
+    sy: Float,
+) {
+    if (open <= 0.01f || sprite == null || box == null) return
+    val x0 = ox + (box[0] + 1.5f) * sx
+    val y0 = oy + (box[1] + 1.5f) * sy
+    val x1 = ox + (box[2] - 1.5f) * sx
+    val y1 = oy + (box[3] - 1.5f) * sy
+    val w = x1 - x0
+    val h = y1 - y0
+    val cx = (x0 + x1) / 2f
+    val cy = (y0 + y1) / 2f
+    // the void behind the flap
+    val va = (open * 3f).coerceAtMost(1f)
+    drawRoundRect(
+        brush = Brush.radialGradient(
+            listOf(Color(0xFF05010D), Color(0xFF220C3F), Color(0xFF4B1D7A)),
+            center = Offset(cx, cy),
+            radius = maxOf(w, h) * 0.8f,
+        ),
+        topLeft = Offset(x0, y0),
+        size = Size(w, h),
+        cornerRadius = CornerRadius(w * 0.08f),
+        alpha = va,
+    )
     val spin = (t / 10f) * 360f
-    val ccy = top + vh / 2f
     for (i in 0 until 4) {
-        val r = (18f - i * 4f) * open
+        val r = w * 0.40f - i * w * 0.08f
         drawArc(
-            color = Color(0xFFB36BFF).copy(alpha = (0.35f + 0.15f * i) * open),
+            color = Color(0xFFB36BFF).copy(alpha = (0.35f + 0.15f * i) * va),
             startAngle = spin * (1f + i * 0.4f) + i * 70f,
             sweepAngle = 250f,
             useCenter = false,
-            topLeft = Offset(cx - r, ccy - r * 0.78f),
-            size = Size(r * 2f, r * 1.56f),
-            style = Stroke(2.4f, cap = StrokeCap.Round),
+            topLeft = Offset(cx - r, cy - r * 0.9f),
+            size = Size(r * 2f, r * 1.8f),
+            style = Stroke(w * 0.045f, cap = StrokeCap.Round),
         )
     }
-    drawCircle(Color.Black, 3.5f * open, Offset(cx, ccy))
-    // the lifted flap: a thin wooden strip hinged at the top
-    val flapH = h * (1f - open) * 0.5f + 5f
-    drawRoundRect(
-        Color(0xFF8A5A3A).copy(alpha = 0.95f), Offset(cx - w / 2f - 2f, top - flapH + 3f), Size(w + 4f, flapH),
-        androidx.compose.ui.geometry.CornerRadius(3f),
+    drawCircle(Color.Black, w * 0.07f, Offset(cx, cy), va)
+    for (i in 0 until 7) {
+        val a = (t / 6f + i / 7f) * TAU
+        val rr = w * (0.12f + 0.26f * ((i * 37) % 10) / 10f)
+        drawCircle(Color(0xFFE8D4FF), 1.4f, Offset(cx + cos(a) * rr, cy + sin(a) * rr * 0.9f), va * (0.4f + 0.4f * wave(t, 3f, i * 0.2f)))
+    }
+    // the flap itself: squashed towards its top edge (the hinge) as it lifts
+    val f = 1f - 0.82f * open
+    val hingeY = oy + box[1] * sy
+    val sprTop = oy + FLAP_Y0 * sy
+    val dstTop = hingeY - (hingeY - sprTop) * f
+    val dstH = FLAP_H * sy * f
+    val dstW = FLAP_W * sx * (1f - 0.10f * open)
+    val dstX = ox + FLAP_X0 * sx + (FLAP_W * sx - dstW) / 2f
+    drawImage(
+        image = sprite,
+        dstOffset = IntOffset(dstX.roundToInt(), dstTop.roundToInt()),
+        dstSize = IntSize(dstW.roundToInt().coerceAtLeast(1), dstH.roundToInt().coerceAtLeast(1)),
+        alpha = 1f - 0.12f * open,
+        filterQuality = FilterQuality.Medium,
     )
     if (hot) {
         val pulse = 0.5f + 0.5f * wave(t, 1f)
         drawRoundRect(
-            Color(0xFFD9A6FF), Offset(cx - w / 2f - 6f, top - 6f), Size(w + 12f, vh + 12f),
-            androidx.compose.ui.geometry.CornerRadius(9f), Stroke(4f), 0.5f + 0.5f * pulse,
+            Color(0xFFD9A6FF), Offset(x0 - 6f, y0 - 6f), Size(w + 12f, h + 12f),
+            CornerRadius(w * 0.14f), alpha = 0.5f + 0.5f * pulse, style = Stroke(3f),
         )
     }
 }
