@@ -17,6 +17,14 @@ data class PlayerProfile(
     val lastDailyClaimDay: Long = 0L,
     /** Ids of every cat species the player has hatched at least once. */
     val discoveredCatIds: List<String> = emptyList(),
+    /** Cats found in their Holo form. A set starts its Holo round once every plain cat of it is found. */
+    val discoveredHoloIds: List<String> = emptyList(),
+    /** Cats found in their Gilded form. A set starts its Gilded round once its Holo round is done. */
+    val discoveredGildedIds: List<String> = emptyList(),
+    /** Ids of the achievements whose yarn reward was already collected. */
+    val claimedAchievements: List<String> = emptyList(),
+    /** How many eggs were bred (for achievements). */
+    val totalBred: Int = 0,
     // ---- lobby room look
     /** Which room variant is on screen (see [RoomVariants]). */
     val roomId: String = RoomVariants.DEFAULT_ID,

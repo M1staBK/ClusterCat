@@ -13,7 +13,8 @@ object Progression {
     /** How many cats the storage crate can hold. */
     const val CARRIER_CAPACITY = 5
 
-    fun xp(p: PlayerProfile): Int = p.totalHatched + 2 * p.discoveredCatIds.size
+    fun xp(p: PlayerProfile): Int =
+        p.totalHatched + 2 * (p.discoveredCatIds.size + p.discoveredHoloIds.size + p.discoveredGildedIds.size)
 
     fun level(p: PlayerProfile): Int = levelForXp(xp(p))
 

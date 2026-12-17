@@ -261,11 +261,15 @@ class GameViewModel(
         }
     }
 
-    fun evolveCat(cat: CatEntity) {
+    /** Collects the yarn of achievements that are done. Pass one id, or all the claimable ones. */
+    fun claimAchievements(ids: List<String>) {
         viewModelScope.launch {
-            repository.evolveCat(cat.id)
-                .onSuccess { _statusBanner.value = if (it == 1) "Your cat turned Holo!" else "Your cat turned Gilded!" }
-                .onFailure { _statusBanner.value = it.message ?: "Could not evolve" }
+            repository.claimAchievements(ids)
+                .onSuccess { yarn ->
+                    audioEngine.playRewardChime()
+                    _statusBanner.value = "Achievement reward: +$yarn yarn!"
+                }
+                .onFailure { _statusBanner.value = it.message ?: "Could not claim" }
         }
     }
 

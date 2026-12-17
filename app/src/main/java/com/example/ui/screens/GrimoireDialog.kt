@@ -57,8 +57,10 @@ import com.example.game.CatCatalog
 import com.example.game.CatDef
 import com.example.game.CatSetDef
 import com.example.game.PlayerProfile
+import com.example.game.SetTiers
 import com.example.ui.components.CatHeadPortrait
 import com.example.ui.components.CatSprite
+import com.example.ui.components.catFinish
 import com.example.ui.components.CurrencyPill
 import com.example.ui.components.GrimoireBookmarkTab
 import com.example.ui.components.SetStatusPill
@@ -194,7 +196,7 @@ fun GrimoireModal(
                 ) {
                     when (selectedTab) {
                         GrimoireTab.SETS -> SetsTabContent(
-                            discovered = discovered,
+                            profile = profile,
                             showInfoTip = showInfoTip,
                             onToggleInfo = { showInfoTip = !showInfoTip },
                             onSelectSet = { inspectedSet = it },
@@ -209,7 +211,7 @@ fun GrimoireModal(
         inspectedSet?.let { set ->
             SetDetailDialog(
                 set = set,
-                discovered = discovered,
+                profile = profile,
                 onDismiss = { inspectedSet = null },
             )
         }
@@ -218,12 +220,14 @@ fun GrimoireModal(
 
 @Composable
 private fun SetsTabContent(
-    discovered: Set<String>,
+    profile: PlayerProfile,
     showInfoTip: Boolean,
     onToggleInfo: () -> Unit,
     onSelectSet: (CatSetDef) -> Unit,
 ) {
-    val completedSets = CatCatalog.sets.count { CatCatalog.isSetComplete(it, discovered) }
+    val completedSets = SetTiers.setsDone(profile, SetTiers.PLAIN)
+    val holoSets = SetTiers.setsDone(profile, SetTiers.HOLO)
+    val gildedSets = SetTiers.setsDone(profile, SetTiers.GILDED)
 
     Column(modifier = Modifier.fillMaxSize()) {
         Box(modifier = Modifier.fillMaxWidth()) {
@@ -246,7 +250,7 @@ private fun SetsTabContent(
                     textAlign = TextAlign.Center,
                 )
                 Text(
-                    text = "$completedSets/${CatCatalog.sets.size} Sets Completed",
+                    text = "$completedSets/${CatCatalog.sets.size} Sets Completed  |  Holo $holoSets  |  Gilded $gildedSets",
                     style = MaterialTheme.typography.labelSmall.copy(
                         color = InkCharcoal,
                         fontWeight = FontWeight.Bold,
@@ -273,7 +277,7 @@ private fun SetsTabContent(
                 modifier = Modifier.padding(vertical = 6.dp),
             ) {
                 Text(
-                    text = "Every set is a genre with several different cats. Hatch eggs to discover them all and earn Yarn when a set is complete. Cats in your room make eggs from their own sets more likely!",
+                    text = "Every set is a genre with 6 cats. Find them all to earn Yarn. Then the set turns Holo: every cat of it now hatches Holo, and finding all 6 again pays more Yarn. After that the set turns Gilded for the biggest reward. Cats in your room make eggs from their own sets more likely!",
                     style = MaterialTheme.typography.bodyMedium.copy(color = InkBlack),
                     modifier = Modifier.padding(10.dp),
                 )
@@ -290,8 +294,10 @@ private fun SetsTabContent(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             items(CatCatalog.sets, key = { it.id }) { set ->
-                val count = set.catIds.count { it in discovered }
-                val completed = count == set.catIds.size
+                val round = SetTiers.activeFinish(set, profile)
+                val count = SetTiers.countFound(set, profile, round)
+                val completed = SetTiers.isDone(set, profile, SetTiers.PLAIN)
+                val mastered = SetTiers.isMastered(set, profile)
 
                 Column(
                     modifier = Modifier
@@ -321,6 +327,18 @@ private fun SetsTabContent(
                                 size = 68.dp,
                             )
                             SetStatusPill(discovered = count, total = set.catIds.size)
+                            Text(
+                                text = if (mastered) "MASTERED" else if (round == 0) "Normal" else SetTiers.label(round).uppercase() + " round",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = when {
+                                        mastered || round == SetTiers.GILDED -> Color(0xFFB07A00)
+                                        round == SetTiers.HOLO -> Color(0xFF7A3FD0)
+                                        else -> InkCharcoal
+                                    },
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp,
+                                ),
+                            )
                         }
                     }
                     Spacer(modifier = Modifier.height(4.dp))
@@ -410,12 +428,19 @@ private fun CatCollectionTile(def: CatDef, found: Boolean) {
 @Composable
 private fun SetDetailDialog(
     set: CatSetDef,
-    discovered: Set<String>,
+    profile: PlayerProfile,
     onDismiss: () -> Unit,
 ) {
     BackHandler { onDismiss() }
-    val count = set.catIds.count { it in discovered }
-    val complete = count == set.catIds.size
+    val activeRound = SetTiers.activeFinish(set, profile)
+    var shownRound by remember { mutableStateOf(activeRound) }
+    val discovered = remember(profile.discoveredCatIds, profile.discoveredHoloIds, profile.discoveredGildedIds, shownRound) {
+        SetTiers.found(profile, shownRound)
+    }
+    // a round that has not started yet shows nothing found
+    val locked = shownRound > activeRound
+    val count = if (locked) 0 else set.catIds.count { it in discovered }
+    val complete = !locked && count == set.catIds.size
 
     Box(
         modifier = Modifier
@@ -457,12 +482,43 @@ private fun SetDetailDialog(
                     textAlign = TextAlign.Center,
                 )
 
+                // Normal / Holo / Gilded rounds of this set
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    listOf(SetTiers.PLAIN, SetTiers.HOLO, SetTiers.GILDED).forEach { round ->
+                        val selected = round == shownRound
+                        val tint = when (round) { SetTiers.HOLO -> Color(0xFFB28CFF); SetTiers.GILDED -> Color(0xFFFFD54A); else -> MintRibbonActive }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(50))
+                                .background(if (selected) tint else ParchmentWarm)
+                                .border(BorderStroke(if (selected) 2.5.dp else 1.5.dp, InkBlack), RoundedCornerShape(50))
+                                .clickable { shownRound = round }
+                                .padding(vertical = 5.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            val done = SetTiers.isDone(set, profile, round)
+                            Text(
+                                text = SetTiers.label(round) + if (done) " ✓" else "",
+                                style = MaterialTheme.typography.labelMedium.copy(color = InkBlack, fontWeight = FontWeight.Bold, fontSize = 12.sp),
+                            )
+                        }
+                    }
+                }
+
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
-                        text = if (complete) "Set complete!" else "$count/${set.catIds.size} found • Reward: +${set.rewardYarn}",
+                        text = when {
+                            locked -> "Finish the ${SetTiers.label(shownRound - 1)} round first • Reward: +${SetTiers.rewardYarn(set, shownRound)}"
+                            complete -> "${SetTiers.label(shownRound)} round complete!"
+                            else -> "$count/${set.catIds.size} found • Reward: +${SetTiers.rewardYarn(set, shownRound)}"
+                        },
                         style = MaterialTheme.typography.labelLarge.copy(color = InkBlack, fontWeight = FontWeight.Bold),
                     )
                     YarnIcon()
@@ -476,7 +532,7 @@ private fun SetDetailDialog(
                     ) {
                         rowIds.forEach { id ->
                             val def = CatCatalog.getCat(id)
-                            val found = id in discovered
+                            val found = !locked && id in discovered
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
@@ -492,6 +548,7 @@ private fun SetDetailDialog(
                                     animate = false,
                                     silhouette = !found,
                                     showShadow = false,
+                                    modifier = if (found) Modifier.catFinish(shownRound) else Modifier,
                                 )
                                 Text(
                                     text = if (found) def.name else "???",

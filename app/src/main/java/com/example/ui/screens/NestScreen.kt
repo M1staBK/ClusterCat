@@ -33,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.CardGiftcard
+import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Home
@@ -71,7 +72,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.HatchOutcome
+import com.example.game.Achievements
 import com.example.game.CatCatalog
+import com.example.game.SetTiers
 import com.example.game.CatEntity
 import com.example.game.EggEntity
 import com.example.game.PlayerProfile
@@ -131,6 +134,7 @@ fun NestScreen(
     val shuffle by viewModel.audioEngine.shuffleEnabled.collectAsStateWithLifecycle()
 
     var showGrimoire by remember { mutableStateOf(false) }
+    var showAchievements by remember { mutableStateOf(false) }
     var showDen by remember { mutableStateOf(false) }
     var bedSheetSlot by remember { mutableStateOf<Int?>(null) }
     var showCrateSheet by remember { mutableStateOf(false) }
@@ -262,6 +266,8 @@ fun NestScreen(
                         onOpenDaily = { showDailyDialog = true },
                         onOpenSettings = { showSettings = true },
                         onOpenGrimoire = { showGrimoire = true },
+                        achievementReady = Achievements.claimable(profile).isNotEmpty(),
+                        onOpenAchievements = { showAchievements = true },
                         onOpenDen = {
                             viewModel.refreshSeasonRooms()
                             showDen = true
@@ -351,10 +357,17 @@ fun NestScreen(
                                     viewModel.startBreeding(liveCat)
                                     inspectedCat = null
                                 },
-                                onEvolve = { viewModel.evolveCat(liveCat) },
                                 onDismiss = { inspectedCat = null },
                             )
                         }
+                    }
+
+                    if (showAchievements) {
+                        AchievementsDialog(
+                            profile = profile,
+                            onClaim = { viewModel.claimAchievements(it) },
+                            onDismiss = { showAchievements = false },
+                        )
                     }
 
                     if (showGrimoire) {
@@ -582,6 +595,8 @@ private fun RoomHud(
     onOpenDaily: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenGrimoire: () -> Unit,
+    achievementReady: Boolean,
+    onOpenAchievements: () -> Unit,
     onOpenDen: () -> Unit,
     onToggleSoup: () -> Unit,
 ) {
@@ -620,6 +635,13 @@ private fun RoomHud(
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                RoundHudButton(
+                    Icons.Default.EmojiEvents, "Achievements",
+                    if (achievementReady) GoldCompleted else MintRibbonInactive,
+                    onOpenAchievements,
+                    Modifier.testTag("achievements_button"),
+                    badge = achievementReady,
+                )
                 RoundHudButton(Icons.Default.ShoppingCart, "Shop", MintRibbonInactive, onOpenShop, Modifier.testTag("open_shop_button"))
                 RoundHudButton(
                     Icons.Default.CardGiftcard, "Daily treats",
@@ -760,7 +782,6 @@ private fun CatInspectorDialog(
     onSacrifice: () -> Unit,
     onStore: () -> Unit,
     onBreed: () -> Unit,
-    onEvolve: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     BackHandler { onDismiss() }
@@ -800,8 +821,8 @@ private fun CatInspectorDialog(
                         Text(
                             when {
                                 cat.mutant -> "MUTANT hybrid"
-                                cat.isPure -> "${set.name} - ${species.rarity.label}"
-                                else -> "Hybrid cat"
+                                cat.isPure -> "${set.name} - ${species.rarity.label}" + if (cat.finish > 0) " - ${SetTiers.label(cat.finish)}" else ""
+                                else -> "Hybrid cat" + if (cat.finish > 0) " - ${SetTiers.label(cat.finish)}" else ""
                             },
                             style = MaterialTheme.typography.labelLarge.copy(color = if (cat.mutant) RarityEpic else topRarity.color),
                         )
@@ -867,17 +888,6 @@ private fun CatInspectorDialog(
                     }
                 }
 
-                if (cat.finish < 2) {
-                    Button(
-                        onClick = onEvolve,
-                        modifier = Modifier.fillMaxWidth().height(52.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = GoldCompleted, contentColor = InkBlack),
-                        border = BorderStroke(2.dp, InkBlack),
-                    ) {
-                        Text(if (cat.finish == 0) "Make Holo (uses 2 twins)" else "Make Gilded (uses 3 twins)", fontWeight = FontWeight.Bold)
-                    }
-                }
             }
         }
     }
@@ -909,7 +919,11 @@ private fun HatchCelebrationDialog(
     val title = when {
         outcome.mutant -> "A MUTATION!"
         outcome.isHybrid -> "You hatched a hybrid!"
+        outcome.isNewSpecies && cat.finish == SetTiers.HOLO -> "NEW HOLO CAT!"
+        outcome.isNewSpecies && cat.finish == SetTiers.GILDED -> "NEW GILDED CAT!"
         outcome.isNewSpecies -> "NEW CAT FOUND!"
+        cat.finish == SetTiers.HOLO -> "A Holo cat hatched!"
+        cat.finish == SetTiers.GILDED -> "A Gilded cat hatched!"
         else -> "It hatched!"
     }
 
@@ -953,9 +967,9 @@ private fun HatchCelebrationDialog(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    PartCircle("Head", cat.headPart, cat.speciesId, cat.headPart, cat.tailPart, 0)
-                    PartCircle("Body", cat.bodyPart, cat.speciesId, cat.headPart, cat.tailPart, 1)
-                    PartCircle("Tail", cat.tailPart, cat.speciesId, cat.headPart, cat.tailPart, 2)
+                    PartCircle("Head", cat.headPart, cat.speciesId, cat.headPart, cat.tailPart, 0, cat.finish)
+                    PartCircle("Body", cat.bodyPart, cat.speciesId, cat.headPart, cat.tailPart, 1, cat.finish)
+                    PartCircle("Tail", cat.tailPart, cat.speciesId, cat.headPart, cat.tailPart, 2, cat.finish)
                 }
             }
             Spacer(Modifier.height(6.dp))
@@ -984,15 +998,27 @@ private fun HatchCelebrationDialog(
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
             )
             if (outcome.isNewSpecies) {
-                Text("Added to your Cat Grimoire!", style = MaterialTheme.typography.labelLarge.copy(color = MintRibbonInactive, fontWeight = FontWeight.Bold))
+                Text(
+                    if (cat.finish == 0) "Added to your Cat Grimoire!" else "Added to your ${SetTiers.label(cat.finish)} collection!",
+                    style = MaterialTheme.typography.labelLarge.copy(color = MintRibbonInactive, fontWeight = FontWeight.Bold))
             }
             if (outcome.newlyCompletedSetIds.isNotEmpty()) {
                 val names = outcome.newlyCompletedSetIds.joinToString(", ") { CatCatalog.getSet(it).name }
+                val round = when (outcome.completedFinish) { SetTiers.HOLO -> "HOLO SET COMPLETE"; SetTiers.GILDED -> "GILDED SET COMPLETE"; else -> "SET COMPLETE" }
                 Text(
-                    "SET COMPLETE: $names! +${outcome.bonusYarn} yarn",
+                    "$round: $names! +${outcome.bonusYarn} yarn",
                     style = MaterialTheme.typography.labelLarge.copy(color = GoldCompleted, fontWeight = FontWeight.Bold),
                     textAlign = TextAlign.Center,
                 )
+                if (outcome.startedRoundSetIds.isNotEmpty()) {
+                    val next = if (outcome.completedFinish == SetTiers.PLAIN) "Holo" else "Gilded"
+                    Text(
+                        "$names is now $next! New cats from it hatch $next.",
+                        style = MaterialTheme.typography.labelMedium.copy(color = MintRibbonInactive, fontWeight = FontWeight.Bold),
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 24.dp),
+                    )
+                }
             }
             Spacer(Modifier.weight(0.45f))
             // bottom bar
@@ -1105,7 +1131,7 @@ private fun HatchCelebrationDialog(
 
 /** A round badge showing one part of the cat (what it is, and which species it came from). */
 @Composable
-private fun PartCircle(label: String, partId: String, bodyId: String, headId: String, tailId: String, which: Int) {
+private fun PartCircle(label: String, partId: String, bodyId: String, headId: String, tailId: String, which: Int, finish: Int = 0) {
     val sp = CatCatalog.getCat(partId)
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
@@ -1119,7 +1145,7 @@ private fun PartCircle(label: String, partId: String, bodyId: String, headId: St
                 animate = false,
                 showShadow = false,
                 showHalo = false,
-                modifier = Modifier.graphicsLayer {
+                modifier = Modifier.catFinish(finish).graphicsLayer {
                     scaleX = 0.9f; scaleY = 0.9f
                     translationX = when (which) { 0 -> 10f; 1 -> 0f; else -> -14f }
                     translationY = when (which) { 0 -> 8f; 1 -> 6f; else -> 10f }

@@ -2,6 +2,7 @@ package com.example.data
 
 import android.content.Context
 import android.util.Log
+import com.example.game.Achievements
 import com.example.game.BedLooks
 import com.example.game.CatCatalog
 import com.example.game.CrateLooks
@@ -13,6 +14,7 @@ import com.example.game.PlayerProfile
 import com.example.game.Progression
 import com.example.game.RoomStyles
 import com.example.game.RoomVariants
+import com.example.game.SetTiers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,6 +28,10 @@ data class HatchOutcome(
     val isNewSpecies: Boolean,
     val newlyCompletedSetIds: List<String>,
     val bonusYarn: Long,
+    /** Which round the newly completed sets were finished in: 0 normal, 1 holo, 2 gilded. */
+    val completedFinish: Int = 0,
+    /** Sets that just moved on to their next round (Holo or Gilded). */
+    val startedRoundSetIds: List<String> = emptyList(),
     /** Head, body and tail did not all come from the same species. */
     val isHybrid: Boolean = false,
     /** One of the parts mutated (came from a set neither parent had). */
@@ -222,6 +228,7 @@ class GameRepository(context: Context) {
         profileFlow.value = p.copy(
             whiskers = p.whiskers - fishCost,
             tonics = if (useTonic) p.tonics - 1 else p.tonics,
+            totalBred = (p.totalBred + 1).coerceAtMost(10_000_000),
         )
         useTonic
     }
@@ -292,6 +299,8 @@ class GameRepository(context: Context) {
         val species = CatCatalog.getCat(egg.speciesId)
         val head = CatCatalog.getCat(egg.headPart)
         val tail = CatCatalog.getCat(egg.tailPart)
+        // the cat's finish comes from the round its set (or, for a hybrid, its weakest part's set) is in
+        val finish = SetTiers.finishForParts(head.id, species.id, tail.id, p)
         val cat = CatEntity(
             id = newEggId("cat"),
             userId = userId,
@@ -303,27 +312,31 @@ class GameRepository(context: Context) {
             pinned = false,
             posX = bedSpawnX(egg.slotIndex) + (Random.nextDouble() - 0.5) * 0.06,
             posY = bedSpawnY(egg.slotIndex) + Random.nextDouble() * 0.03,
+            finish = finish,
         )
 
-        val oldSet = p.discoveredCatIds.toSet()
-        // only a "complete" cat (head, body and tail from one species) counts as found
-        val isNew = cat.isPure && species.id !in oldSet
-        val updated = if (isNew) (p.discoveredCatIds + species.id).distinct() else p.discoveredCatIds
-        val updatedSet = updated.toSet()
-
-        val newlyCompletedSets = CatCatalog.sets.filter { set ->
-            !CatCatalog.isSetComplete(set, oldSet) && CatCatalog.isSetComplete(set, updatedSet)
+        // only a "complete" cat (head, body and tail from one species) counts as found, in its own round
+        val isNew = cat.isPure && species.id !in SetTiers.found(p, finish)
+        val withFind = if (!isNew) p else when (finish) {
+            SetTiers.HOLO -> p.copy(discoveredHoloIds = (p.discoveredHoloIds + species.id).distinct())
+            SetTiers.GILDED -> p.copy(discoveredGildedIds = (p.discoveredGildedIds + species.id).distinct())
+            else -> p.copy(discoveredCatIds = (p.discoveredCatIds + species.id).distinct())
         }
-        val setBonusYarn = newlyCompletedSets.sumOf { it.rewardYarn }
+
+        val newlyCompletedSets = if (!isNew) emptyList() else CatCatalog.sets.filter { set ->
+            !SetTiers.isDone(set, p, finish) && SetTiers.isDone(set, withFind, finish)
+        }
+        val setBonusYarn = newlyCompletedSets.sumOf { SetTiers.rewardYarn(it, finish) }
+        // finishing a round starts the next one (the set turns Holo, then Gilded)
+        val startedRound = if (finish >= SetTiers.GILDED) emptyList() else newlyCompletedSets.map { it.id }
         val hatchWhiskers = 10L + (if (isNew) 15L else 0L)
 
         eggsFlow.value = eggsFlow.value.filterNot { it.id == egg.id }
         catsFlow.value = catsFlow.value + cat
-        profileFlow.value = p.copy(
+        profileFlow.value = withFind.copy(
             whiskers = (p.whiskers + hatchWhiskers).coerceAtMost(100_000_000L),
             yarn = (p.yarn + setBonusYarn).coerceAtMost(1_000_000L),
             totalHatched = (p.totalHatched + 1).coerceAtMost(10_000_000),
-            discoveredCatIds = updated,
         )
 
         HatchOutcome(
@@ -331,6 +344,8 @@ class GameRepository(context: Context) {
             isNewSpecies = isNew,
             newlyCompletedSetIds = newlyCompletedSets.map { it.id },
             bonusYarn = setBonusYarn,
+            completedFinish = finish,
+            startedRoundSetIds = startedRound,
             isHybrid = !cat.isPure,
             mutant = cat.mutant,
         )
@@ -608,19 +623,18 @@ class GameRepository(context: Context) {
         }
     }
 
-    /** Feeds spare plain twins into a cat: 2 make it Holo, 3 more make a Holo cat Gilded. */
-    suspend fun evolveCat(catId: String): Result<Int> = mutate {
-        val cat = catsFlow.value.firstOrNull { it.id == catId } ?: error("Cat no longer exists")
-        check(cat.finish < 2) { "This cat is already Gilded" }
-        val need = cat.finish + 2
-        val spare = catsFlow.value.filter {
-            it.id != cat.id && !it.pinned && it.finish == 0 &&
-                it.headPart == cat.headPart && it.bodyPart == cat.bodyPart && it.tailPart == cat.tailPart
-        }.take(need).map { it.id }.toSet()
-        check(spare.size == need) { "Needs $need spare twins (same head, body and tail). You have ${spare.size}." }
-        catsFlow.value = catsFlow.value.filterNot { it.id in spare }
-            .map { if (it.id == cat.id) it.copy(finish = cat.finish + 1) else it }
-        cat.finish + 1
+    /** Claims the yarn of achievements that are done and not yet collected. Returns the yarn paid. */
+    suspend fun claimAchievements(ids: List<String>): Result<Long> = mutate {
+        val p = currentProfile()
+        val defs = ids.distinct().mapNotNull { Achievements.find(it) }
+            .filter { Achievements.isClaimable(p, it) }
+        check(defs.isNotEmpty()) { "Nothing to claim yet" }
+        val yarn = defs.sumOf { it.rewardYarn }
+        profileFlow.value = p.copy(
+            yarn = (p.yarn + yarn).coerceAtMost(1_000_000L),
+            claimedAchievements = (p.claimedAchievements + defs.map { it.id }).distinct(),
+        )
+        yarn
     }
 
     /** Puts a cat into the carrier (stored = true) or lets it out into the room. */
@@ -666,6 +680,10 @@ private fun PlayerProfile.toJson() = JSONObject().apply {
     put("dailyStreak", dailyStreak)
     put("lastDailyClaimDay", lastDailyClaimDay)
     put("discoveredCatIds", JSONArray(discoveredCatIds))
+    put("discoveredHoloIds", JSONArray(discoveredHoloIds))
+    put("discoveredGildedIds", JSONArray(discoveredGildedIds))
+    put("claimedAchievements", JSONArray(claimedAchievements))
+    put("totalBred", totalBred)
     put("roomId", roomId)
     put("unlockedRooms", JSONArray(unlockedRooms))
     put("wallId", wallId)
@@ -693,6 +711,13 @@ private fun JSONObject.toProfile(): PlayerProfile {
         lastDailyClaimDay = optLong("lastDailyClaimDay", d.lastDailyClaimDay),
         discoveredCatIds = optJSONArray("discoveredCatIds").toStringList()
             .filter { CatCatalog.findCat(it) != null },
+        discoveredHoloIds = optJSONArray("discoveredHoloIds").toStringList()
+            .filter { CatCatalog.findCat(it) != null },
+        discoveredGildedIds = optJSONArray("discoveredGildedIds").toStringList()
+            .filter { CatCatalog.findCat(it) != null },
+        claimedAchievements = optJSONArray("claimedAchievements").toStringList()
+            .filter { Achievements.find(it) != null },
+        totalBred = optInt("totalBred", d.totalBred),
         roomId = optString("roomId", d.roomId).let { id -> if (RoomVariants.all.any { it.id == id }) id else d.roomId },
         unlockedRooms = optJSONArray("unlockedRooms").toStringList(),
         wallId = optString("wallId", "").let { if (RoomStyles.wall(it) != null) it else "" },
