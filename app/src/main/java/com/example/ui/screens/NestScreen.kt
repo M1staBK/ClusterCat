@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -47,6 +48,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -902,6 +908,11 @@ private fun HatchCelebrationDialog(
 ) {
     BackHandler { onDismiss() }
     val cat = outcome.cat
+    var dragOffset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    var dragging by remember { mutableStateOf(false) }
+    var overVoid by remember { mutableStateOf(false) }
+    var voidBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    val canRelease = !cat.pinned && !favorited
     val species = CatCatalog.getCat(cat.bodyPart)
     val set = CatCatalog.getSet(species.setId)
     val rarity = listOf(cat.headPart, cat.bodyPart, cat.tailPart).map { CatCatalog.getCat(it).rarity }.maxByOrNull { it.rank } ?: species.rarity
@@ -940,15 +951,7 @@ private fun HatchCelebrationDialog(
                 textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(6.dp))
-            Box(modifier = Modifier.fillMaxWidth().weight(1.05f), contentAlignment = Alignment.BottomCenter) {
-                CatSprite(
-                    speciesId = cat.speciesId,
-                    size = 250.dp,
-                    headId = cat.headPart,
-                    tailId = cat.tailPart,
-                    modifier = Modifier.padding(bottom = 30.dp),
-                )
-            }
+            Spacer(Modifier.fillMaxWidth().weight(1.05f))
             // the three parts
             Surface(
                 modifier = Modifier.padding(horizontal = 16.dp),
@@ -1015,10 +1018,13 @@ private fun HatchCelebrationDialog(
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.clickable(enabled = !cat.pinned && !favorited, onClick = onSacrifice).testTag("yeet_void_button"),
+                        modifier = Modifier
+                            .onGloballyPositioned { voidBounds = it.boundsInRoot() }
+                            .clickable(enabled = !cat.pinned && !favorited, onClick = onSacrifice)
+                            .testTag("yeet_void_button"),
                     ) {
-                        VoidHoleSprite(size = 76.dp)
-                        Text("Sacrifice?", style = MaterialTheme.typography.titleMedium.copy(color = if (favorited) Color.Gray else InkBlack, fontWeight = FontWeight.Bold))
+                        VoidHoleSprite(size = 76.dp, modifier = Modifier.scale(if (overVoid) 1.3f else 1f))
+                        Text(if (overVoid) "Let go!" else "Sacrifice?", style = MaterialTheme.typography.titleMedium.copy(color = if (favorited) Color.Gray else InkBlack, fontWeight = FontWeight.Bold))
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.Bottom) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable(onClick = onFavorite)) {
@@ -1049,6 +1055,57 @@ private fun HatchCelebrationDialog(
                         }
                     }
                 }
+            }
+        }
+
+        // the new cat stands in the spotlight, centred on the pedestal; drag it onto the void to let it go
+        androidx.compose.foundation.layout.BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            val catDp = 270.dp
+            val catPx = with(density) { catDp.toPx() }
+            val homeX = (with(density) { maxWidth.toPx() } - catPx) / 2f
+            val homeY = with(density) { maxHeight.toPx() } * 0.545f - catPx * 0.80f
+            val settle by androidx.compose.animation.core.animateFloatAsState(
+                targetValue = if (dragging) 1f else 0f,
+                animationSpec = androidx.compose.animation.core.tween(150),
+                label = "catLift",
+            )
+            Box(
+                modifier = Modifier
+                    .offset { androidx.compose.ui.unit.IntOffset((homeX + dragOffset.x).toInt(), (homeY + dragOffset.y).toInt()) }
+                    .size(catDp)
+                    .graphicsLayer { scaleX = 1f + 0.08f * settle; scaleY = 1f + 0.08f * settle }
+                    .pointerInput(canRelease) {
+                        detectDragGestures(
+                            onDragStart = { dragging = true },
+                            onDrag = { change, amount ->
+                                change.consume()
+                                dragOffset += amount
+                                val centre = androidx.compose.ui.geometry.Offset(homeX + dragOffset.x + catPx / 2f, homeY + dragOffset.y + catPx / 2f)
+                                overVoid = canRelease && voidBounds.inflate(30f).contains(centre)
+                            },
+                            onDragEnd = {
+                                val release = overVoid && canRelease
+                                dragging = false
+                                overVoid = false
+                                dragOffset = androidx.compose.ui.geometry.Offset.Zero
+                                if (release) onSacrifice()
+                            },
+                            onDragCancel = {
+                                dragging = false
+                                overVoid = false
+                                dragOffset = androidx.compose.ui.geometry.Offset.Zero
+                            },
+                        )
+                    },
+            ) {
+                CatSprite(
+                    speciesId = cat.speciesId,
+                    size = catDp,
+                    headId = cat.headPart,
+                    tailId = cat.tailPart,
+                    pose = null,
+                )
             }
         }
     }

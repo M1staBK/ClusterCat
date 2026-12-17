@@ -48,11 +48,12 @@ internal class CatLook(
     val headCoat: CoatLook = coat,
     /** Fur of the tail (differs from [coat] on hybrid cats). */
     val tailCoat: CoatLook = coat,
+    val build: Build = Build.CLASSIC,
 ) {
     /** The same look, but with the head's fur as the main coat, for drawing the head. */
     fun forHead(): CatLook = if (headCoat === coat) this else CatLook(
         headKind, headPrimary, headAccent, bodyKind, bodyPrimary, bodyAccent,
-        tailKind, tailPrimary, tailAccent, headCoat, headCoat, tailCoat,
+        tailKind, tailPrimary, tailAccent, headCoat, headCoat, tailCoat, build,
     )
 }
 
@@ -71,7 +72,7 @@ internal fun lookOfParts(headId: String, bodyId: String, tailId: String): CatLoo
         h.head.kind, Color(h.head.primaryHex), Color(h.head.accentHex),
         b.body.kind, Color(b.body.primaryHex), Color(b.body.accentHex),
         t.tail.kind, Color(t.tail.primaryHex), Color(t.tail.accentHex),
-        bodyCoat, coatLookOf(h.coatId), coatLookOf(t.coatId),
+        bodyCoat, coatLookOf(h.coatId), coatLookOf(t.coatId), buildFor(b.id),
     )
 }
 

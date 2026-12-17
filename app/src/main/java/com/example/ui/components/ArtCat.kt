@@ -9,7 +9,7 @@ internal val SilhouetteColor = Color(0xFFBDB4A0)
 
 /** Size of the box a full cat is designed in, in "cat units". */
 internal const val CAT_BOX_W = 176f
-internal const val CAT_BOX_H = 96f
+internal const val CAT_BOX_H = 104f
 
 /** Draws one complete cat, facing right (see [drawCatSide]). */
 internal fun DrawScope.drawCatArt(
@@ -36,9 +36,9 @@ internal fun Pen.drawHead(look: CatLook, blink: Float, tongue: Boolean = false, 
  */
 internal fun fullCatMetrics(width: Float, height: Float): FloatArray {
     val s = minOf(width / CAT_BOX_W, height / CAT_BOX_H)
-    val ox = width * 0.5f + 14f * s
+    val ox = width * 0.5f + 6f * s
     // content spans y -52 .. +36 in cat units
-    val oy = height * 0.5f + 8f * s
+    val oy = height * 0.5f + 12f * s
     return floatArrayOf(ox, oy, s)
 }
 

@@ -67,11 +67,14 @@ private const val LEG_LOWER = 12f
 private const val HIP_Y = 16f
 private const val STAND_REACH = 23.5f
 
+/** Build of the cat being drawn right now (drawing is single threaded, one cat at a time). */
+private var B: Build = Build.CLASSIC
+
 /**
  * Two-bone leg: hip -> knee -> foot. [bendDir] is +1 when the knee points forward (hind legs) and
  * -1 when it points back (the front elbow). The foot target is clamped to what the bones can reach.
  */
-private fun Pen.leg(hx: Float, fx0: Float, fy0: Float, bendDir: Float, color: Color, upper: Float = LEG_UPPER, lower: Float = LEG_LOWER) {
+private fun Pen.leg(hx: Float, fx0: Float, fy0: Float, bendDir: Float, color: Color, upper: Float = LEG_UPPER * B.legScale, lower: Float = LEG_LOWER * B.legScale) {
     var dx = fx0 - hx
     var dy = fy0 - HIP_Y
     var dist = len(dx, dy)
@@ -88,8 +91,8 @@ private fun Pen.leg(hx: Float, fx0: Float, fy0: Float, bendDir: Float, color: Co
 
     val up = path { m(hx, HIP_Y); l(kx, ky) }
     val lo = path { m(kx, ky); l(fx, fy) }
-    val wUp = 9.4f
-    val wLo = 7.3f
+    val wUp = 9.4f * B.legThick
+    val wLo = 7.3f * B.legThick
     // all ink first, then all fur, so the knee has no seam
     d.drawPath(up, inkColor, style = Stroke(width = wUp * s + ink * 2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
     d.drawPath(lo, inkColor, style = Stroke(width = wLo * s + ink * 2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
@@ -105,7 +108,7 @@ private fun Pen.leg(hx: Float, fx0: Float, fy0: Float, bendDir: Float, color: Co
         d.drawPath(ao, shadowOf(color).copy(alpha = 0.22f), style = Stroke(width = 6.5f * s, cap = StrokeCap.Round))
     }
     // paw
-    oval(fx + 1.4f, fy + 0.7f, 6.6f, 3.9f, color.tint(0.1f), ol = true, w = 0.9f)
+    oval(fx + 1.4f, fy + 0.7f, 6.6f * B.paw, 3.9f * B.paw, color.tint(0.1f), ol = true, w = 0.9f)
     if (sil == null) {
         oval(fx + 0.4f, fy - 0.5f, 3.6f, 1.2f, Color.White.copy(alpha = 0.28f), ol = false)
         inkLine(fx + 0.2f, fy + 1.6f, fx + 0.2f, fy + 3.9f, 0.5f)
@@ -119,23 +122,23 @@ private fun Pen.drawLegs(coat: CoatLook, anim: CatAnim, far: Boolean) {
     val c = if (far) base.shade(0.2f) else base
     val sx = if (far) -7f else 0f
     val tt = anim.time
-    val frontHip = 27f + sx
-    val rearHip = -31f + sx
+    val frontHip = 27f * B.kx + sx
+    val rearHip = -31f * B.kx + sx
     val two = 2f * PI.toFloat()
     if (anim.held) {
         val sw = sin(tt * 7f) * 12f
         val a = if (far) floatArrayOf(-sw * 0.6f + 6f, sw * 0.6f - 4f) else floatArrayOf(sw, -sw)
-        val r = 27.5f
+        val r = 27.5f * B.legScale
         val rad = PI.toFloat() / 180f
-        leg(frontHip, frontHip + sin(a[0] * rad) * r, HIP_Y + cos(a[0] * rad) * r, -1f, c, 14.5f, 14f)
-        leg(rearHip, rearHip + sin(a[1] * rad) * r, HIP_Y + cos(a[1] * rad) * r, 1f, c, 14.5f, 14f)
+        leg(frontHip, frontHip + sin(a[0] * rad) * r, HIP_Y + cos(a[0] * rad) * r, -1f, c, 14.5f * B.legScale, 14f * B.legScale)
+        leg(rearHip, rearHip + sin(a[1] * rad) * r, HIP_Y + cos(a[1] * rad) * r, 1f, c, 14.5f * B.legScale, 14f * B.legScale)
         return
     }
     if (anim.playing) {
         val bat = sin(tt * 9f + (if (far) 1.6f else 0f))
         // front paws bat forward and up, hind legs stay planted
         leg(frontHip, frontHip + 8f + bat * 4f, HIP_Y + 17f - max(0f, bat) * 6f, -1f, c)
-        leg(rearHip, rearHip + (if (far) -1.2f else 0.8f), HIP_Y + STAND_REACH, 1f, c)
+        leg(rearHip, rearHip + (if (far) -1.2f else 0.8f), HIP_Y + (STAND_REACH * B.legScale), 1f, c)
         return
     }
     if (anim.moving) {
@@ -143,11 +146,11 @@ private fun Pen.drawLegs(coat: CoatLook, anim: CatAnim, far: Boolean) {
         // diagonal trot: near-front + far-rear together, far-front + near-rear together
         val front = if (far) a + PI.toFloat() else a
         val rear = if (far) a else a + PI.toFloat()
-        leg(frontHip, frontHip + sin(front) * 9f, HIP_Y + STAND_REACH - max(0f, cos(front)) * 6f, -1f, c)
-        leg(rearHip, rearHip + sin(rear) * 9f, HIP_Y + STAND_REACH - max(0f, cos(rear)) * 6f, 1f, c)
+        leg(frontHip, frontHip + sin(front) * 9f, HIP_Y + (STAND_REACH * B.legScale) - max(0f, cos(front)) * 6f, -1f, c)
+        leg(rearHip, rearHip + sin(rear) * 9f, HIP_Y + (STAND_REACH * B.legScale) - max(0f, cos(rear)) * 6f, 1f, c)
     } else {
-        leg(frontHip, frontHip + (if (far) 1.2f else -0.8f), HIP_Y + STAND_REACH, -1f, c)
-        leg(rearHip, rearHip + (if (far) -1.2f else 0.8f), HIP_Y + STAND_REACH, 1f, c)
+        leg(frontHip, frontHip + (if (far) 1.2f else -0.8f), HIP_Y + (STAND_REACH * B.legScale), -1f, c)
+        leg(rearHip, rearHip + (if (far) -1.2f else 0.8f), HIP_Y + (STAND_REACH * B.legScale), 1f, c)
     }
 }
 
@@ -269,7 +272,7 @@ private fun Pen.drawBellyFluff(coat: CoatLook) {
         l(11f, 28f); l(13f, 24.5f)
         z()
     }
-    shape(tufts, c, 0.45f)
+    shape(tufts, c, 0.3f + 0.6f * B.fluff)
 }
 
 /** Light from the top left: coloured highlight above, shadow below, bounce light on the lower right. */
@@ -397,6 +400,7 @@ internal fun DrawScope.drawCatSide(
     anim: CatAnim,
     sil: Color? = null,
 ) {
+    B = look.build
     val pen = Pen(this, ox, oy, s, sil)
     val coat = look.coat
     val t = anim.time
@@ -432,11 +436,11 @@ internal fun DrawScope.drawCatSide(
     rotate(degrees = tilt, pivot = pen.pt(0f, 24f)) {
         with(pen) {
             val lowered = if (anim.rest) 8f else 0f
-            translate(0f, (bob + lowered) * s) {
+            translate(0f, (bob + lowered + 23.5f * (1f - B.legScale)) * s) {
                 // tail: mirrored tail art moved to the rear of the body
-                rotate(degrees = tailSwing, pivot = pt(-50f, 0f)) {
-                    translate((-50f - 16f) * s, (0f - 24f) * s) {
-                        scale(scaleX = -0.74f, scaleY = 0.74f, pivot = pt(16f, 24f)) {
+                rotate(degrees = tailSwing, pivot = pt(-50f * B.kx, 0f)) {
+                    translate((-50f * B.kx - 16f) * s, (0f - 24f) * s) {
+                        scale(scaleX = -0.74f * B.tail, scaleY = 0.74f * B.tail, pivot = pt(16f, 24f)) {
                             drawTail(look.tailKind, look.tailPrimary, look.tailAccent, look.tailCoat)
                         }
                     }
@@ -446,7 +450,7 @@ internal fun DrawScope.drawCatSide(
                 drawLegs(coat, anim, far = false)
 
                 val furVisible = furShows(look.bodyKind)
-                if (furVisible && !anim.rest) drawBellyFluff(coat)
+                if (furVisible && !anim.rest) scale(scaleX = B.kx, scaleY = B.ky, pivot = pt(0f, 24f)) { drawBellyFluff(coat) }
 
                 val body = sideBodyPath()
                 var sy = if (anim.rest) 0.84f + breathe else 1f + breathe
@@ -457,6 +461,8 @@ internal fun DrawScope.drawCatSide(
                     sy -= k; sx += k * 0.8f
                 }
                 if (anim.held) { sy = 1.06f; sx = 0.965f }
+                sx *= B.kx
+                sy *= B.ky
                 scale(scaleX = sx, scaleY = sy, pivot = pt(0f, 24f)) {
                     drawSideFur(coat, body)
                     drawSideOutfit(look.bodyKind, look.bodyPrimary, look.bodyAccent, coat, body)
@@ -476,7 +482,7 @@ internal fun DrawScope.drawCatSide(
                 }
 
                 // head: same art as the portraits, scaled down and set on the shoulders
-                val hs = 0.92f
+                val hs = 0.92f * B.head
                 var headDy = when {
                     anim.sleeping -> 12f
                     anim.rest -> 8f
@@ -486,7 +492,7 @@ internal fun DrawScope.drawCatSide(
                 }
                 // the head lags a little behind the body, so walking feels loose
                 if (anim.moving) headDy += sin(two * anim.phase * 2f - 1.2f) * 0.9f
-                val headDx = if (anim.playing) 39f else 37f
+                val headDx = (if (anim.playing) 39f else 37f) * B.kx + 6f * (B.head - 1f)
                 val headTilt = when {
                     anim.sleeping -> 10f
                     anim.held -> -4f
@@ -499,6 +505,7 @@ internal fun DrawScope.drawCatSide(
                     anim.moving || anim.playing -> 0.7f
                     else -> sin(t * 0.6f) * 0.8f
                 }
+                headDy += (1f - B.ky) * 30f - (B.head - 1f) * 8f
                 val hp = Pen(this@drawCatSide, ox + headDx * s, oy + headDy * s, s * hs, sil, 1.9f / hs)
                 rotate(degrees = headTilt, pivot = hp.pt(0f, -6f)) {
                     hp.drawHead(look.forHead(), if (anim.sleeping) 1f else anim.blink, anim.tongue || anim.held, anim.held, anim.time, gaze)

@@ -796,7 +796,7 @@ private suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.tap
     slop: Float,
     holdMs: Long,
 ): Int {
-    val r = kotlinx.coroutines.withTimeoutOrNull(holdMs) {
+    val r = withTimeoutOrNull(holdMs) {
         while (true) {
             val ev = awaitPointerEvent()
             val ch = ev.changes.firstOrNull { it.id == id } ?: return@withTimeoutOrNull 1
