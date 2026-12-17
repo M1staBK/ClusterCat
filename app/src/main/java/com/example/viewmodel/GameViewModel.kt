@@ -262,7 +262,7 @@ class GameViewModel(
             repository.sacrificeCat(currentUserId, cat, profile)
                 .onSuccess { whiskers ->
                     audioEngine.playVoidWhoosh()
-                    _statusBanner.value = "$catName entered The Void (+$whiskers fish)"
+                    _statusBanner.value = "$catName went through the cat flap (+$whiskers fish)"
                 }
                 .onFailure { _statusBanner.value = it.message ?: "Failed to sacrifice cat" }
         }

@@ -275,6 +275,7 @@ internal fun RoomPlayfield(
     onCatTap: (CatEntity) -> Unit,
     onCatDrop: (CatEntity, Float, Float) -> Unit,
     onCatToCarrier: (CatEntity) -> Unit,
+    onCatToVoid: (CatEntity) -> Unit,
     onEggTap: (EggEntity) -> Unit,
     onRushEgg: (EggEntity) -> Unit,
     onEmptyBedTap: (slot: Int, open: Boolean) -> Unit,
@@ -321,6 +322,8 @@ internal fun RoomPlayfield(
     val tapCat by rememberUpdatedState(onCatTap)
     val dropCat by rememberUpdatedState(onCatDrop)
     val toCarrier by rememberUpdatedState(onCatToCarrier)
+    val toVoid by rememberUpdatedState(onCatToVoid)
+    var voidHot by remember { mutableStateOf(false) }
     val tapCrate by rememberUpdatedState(onCrateTap)
     var crateHot by remember { mutableStateOf(false) }
     val tapEgg by rememberUpdatedState(onEggTap)
@@ -358,6 +361,7 @@ internal fun RoomPlayfield(
             crateX = CRATE_U * RW,
             crateY = CRATE_V * RH,
             crateHot = crateHot,
+            voidHot = voidHot,
             zoom = geom.scale,
             offX = geom.offX,
             offY = geom.offY,
@@ -610,6 +614,7 @@ internal fun RoomPlayfield(
                                 val grabY = start.y - geom.sy(m.v)
                                 var dragging = false
                                 var inZone = false
+                                var inVoid = false
                                 while (true) {
                                     val ev = awaitPointerEvent()
                                     val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
@@ -636,13 +641,23 @@ internal fun RoomPlayfield(
                                             inZone = now
                                             crateHot = now
                                         }
+                                        val va = (pos.x - geom.sx(VOID_U)) / (IMG_W * geom.scale * 0.11f)
+                                        val vb = (pos.y - geom.sy(VOID_V + 0.01f)) / (IMG_H * geom.scale * 0.05f)
+                                        val nowVoid = PAINTED_ROOMS && va * va + vb * vb < 1f
+                                        if (nowVoid != inVoid) {
+                                            inVoid = nowVoid
+                                            voidHot = nowVoid
+                                        }
                                     }
                                 }
                                 if (dragging) {
                                     m.dragging = false
                                     m.pose.held = false
                                     crateHot = false
-                                    if (inZone) {
+                                    voidHot = false
+                                    if (inVoid) {
+                                        toVoid(h.cat)
+                                    } else if (inZone) {
                                         toCarrier(h.cat)
                                     } else {
                                         // put it back inside the room

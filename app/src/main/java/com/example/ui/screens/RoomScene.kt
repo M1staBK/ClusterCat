@@ -32,6 +32,10 @@ import kotlin.math.sin
  */
 internal const val PAINTED_ROOMS = true
 
+/** Where the cat flap sits in the painted rooms (fraction of the room image): it is The Void. */
+internal const val VOID_U = 0.331f
+internal const val VOID_V = 0.4225f
+
 internal const val RW = 672f
 internal const val RH = 1368f
 internal const val WALL_BOTTOM = 650f

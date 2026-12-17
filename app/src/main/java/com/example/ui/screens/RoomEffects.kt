@@ -76,6 +76,7 @@ internal fun RoomLayers(
     crateX: Float,
     crateY: Float,
     crateHot: Boolean,
+    voidHot: Boolean = false,
     zoom: Float,
     offX: Float,
     offY: Float,
@@ -119,7 +120,10 @@ internal fun RoomLayers(
                     drawDecorSlot(decor.getOrElse(0) { "" }, 0, t, roomId)
                     drawDecorSlot(decor.getOrElse(1) { "" }, 1, t, roomId)
                     drawCrate(crateX, crateY, crateHot, t)
-                } else if (crateHot) {
+                } else {
+                    drawVoidFlap(t, voidHot)
+                }
+                if (painted && crateHot) {
                     // the painted carrier is the drop target: ring it in gold while a cat is dragged over it
                     val pulse = 0.5f + 0.5f * wave(t, 1f)
                     drawOval(Color(0xFFF5C947), Offset(crateX - 110f, crateY - 120f), Size(220f, 150f), 0.5f + 0.4f * pulse, Stroke(5f))
@@ -433,5 +437,36 @@ internal fun BedSprite(roomId: String, dim: Boolean, modifier: Modifier = Modifi
             drawOval(Color(0xFFB26BFF).copy(alpha = 0.55f), Offset(0f, h * 0.04f), Size(w, h * 0.74f), style = Stroke(lw * 1.8f))
         }
         if (dim) drawOval(Color.Black.copy(alpha = 0.38f), Offset(0f, h * 0.04f), Size(w, h * 0.90f))
+    }
+}
+
+
+/** The cat flap is The Void: a little swirling hole that glows when a cat is dragged over it. */
+private fun DrawScope.drawVoidFlap(t: Float, hot: Boolean) {
+    val cx = VOID_U * RW
+    val cy = VOID_V * RH
+    val w = 54f
+    val h = 42f
+    drawRoundRect(Color(0xFF1A0B2E), Offset(cx - w / 2f, cy - h / 2f), Size(w, h), androidx.compose.ui.geometry.CornerRadius(5f))
+    val spin = (t / 10f) * 360f
+    for (i in 0 until 4) {
+        val r = 18f - i * 4f
+        drawArc(
+            color = Color(0xFFB36BFF).copy(alpha = 0.35f + 0.15f * i),
+            startAngle = spin * (1f + i * 0.4f) + i * 70f,
+            sweepAngle = 250f,
+            useCenter = false,
+            topLeft = Offset(cx - r, cy - r * 0.78f),
+            size = Size(r * 2f, r * 1.56f),
+            style = Stroke(2.4f, cap = StrokeCap.Round),
+        )
+    }
+    drawCircle(Color.Black, 3.5f, Offset(cx, cy))
+    if (hot) {
+        val pulse = 0.5f + 0.5f * wave(t, 1f)
+        drawRoundRect(
+            Color(0xFFD9A6FF), Offset(cx - w / 2f - 6f, cy - h / 2f - 6f), Size(w + 12f, h + 12f),
+            androidx.compose.ui.geometry.CornerRadius(9f), Stroke(4f), 0.5f + 0.5f * pulse,
+        )
     }
 }
