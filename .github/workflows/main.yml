@@ -31,8 +31,9 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Generate debug keystore
+      - name: Generate debug keystore (only if the repo does not have one)
         run: |
+          [ -f debug.keystore ] && echo "Using the keystore from the repo" && exit 0
           keytool -genkeypair -v \
             -keystore debug.keystore \
             -storepass android \
