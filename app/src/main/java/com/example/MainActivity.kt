@@ -50,7 +50,8 @@ private fun ComponentActivity.hideSystemBars() {
 
 @Composable
 fun ClustercatApp() {
-    val audioEngine = remember { LiquidDnbEngine() }
+    val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val audioEngine = remember { LiquidDnbEngine(appContext) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, audioEngine) {

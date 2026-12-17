@@ -25,7 +25,7 @@ import kotlin.random.Random
  * 100% original, copyright-free procedural music (see [SongSynth]) plus the feline SFX.
  * A playlist of full songs in twelve different styles (see [TrackLibrary]); shuffled or one looping.
  */
-class LiquidDnbEngine {
+class LiquidDnbEngine(private val context: android.content.Context? = null) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var musicJob: Job? = null
     private var isLifecycleResumed = true
@@ -38,6 +38,24 @@ class LiquidDnbEngine {
 
     private val _sfxEnabled = MutableStateFlow(true)
     val sfxEnabled: StateFlow<Boolean> = _sfxEnabled.asStateFlow()
+
+    private val prefs = context?.getSharedPreferences("audio", android.content.Context.MODE_PRIVATE)
+
+    private val _musicVolume = MutableStateFlow(prefs?.getFloat("musicVol", 0.8f) ?: 0.8f)
+    val musicVolume: StateFlow<Float> = _musicVolume.asStateFlow()
+
+    private val _sfxVolume = MutableStateFlow(prefs?.getFloat("sfxVol", 0.8f) ?: 0.8f)
+    val sfxVolume: StateFlow<Float> = _sfxVolume.asStateFlow()
+
+    fun setMusicVolume(v: Float) {
+        _musicVolume.value = v.coerceIn(0f, 1f)
+        prefs?.edit()?.putFloat("musicVol", _musicVolume.value)?.apply()
+    }
+
+    fun setSfxVolume(v: Float) {
+        _sfxVolume.value = v.coerceIn(0f, 1f)
+        prefs?.edit()?.putFloat("sfxVol", _sfxVolume.value)?.apply()
+    }
 
     private val sampleRate = 22050 // Warm lo-fi/liquid friendly & super light on older CPUs
 
@@ -126,6 +144,7 @@ class LiquidDnbEngine {
                     .setTransferMode(AudioTrack.MODE_STREAM)
                     .build()
 
+                track.setVolume(_musicVolume.value)
                 track.play()
 
                 val count = TrackLibrary.tracks.size
@@ -169,6 +188,7 @@ class LiquidDnbEngine {
                     val buffer = ShortArray(synth.maxStepSamples)
                     while (isActive && _musicEnabled.value && isLifecycleResumed && !synth.done) {
                         if (requestedTrack.get() >= 0) break // a new song was picked
+                        track.setVolume(_musicVolume.value)
                         val n = synth.renderStep(buffer)
                         val written = track.write(buffer, 0, n)
                         if (written < 0) delay(50)
@@ -281,6 +301,7 @@ class LiquidDnbEngine {
                 .setTransferMode(AudioTrack.MODE_STATIC)
                 .build()
             track.write(pcm, 0, pcm.size)
+            track.setVolume(_sfxVolume.value)
             track.play()
             delay((pcm.size * 1000L) / sampleRate + 30L)
         } catch (_: Throwable) {

@@ -515,6 +515,10 @@ internal fun SettingsDialog(
     musicEnabled: Boolean,
     sfxEnabled: Boolean,
     nowPlaying: String,
+    musicVolume: Float,
+    sfxVolume: Float,
+    onMusicVolume: (Float) -> Unit,
+    onSfxVolume: (Float) -> Unit,
     trackNames: List<String>,
     currentTrack: Int,
     shuffle: Boolean,
@@ -562,6 +566,10 @@ internal fun SettingsDialog(
                     }
                     Switch(checked = musicEnabled, onCheckedChange = { onToggleMusic() })
                 }
+                Text("Music volume  ${(musicVolume * 100).toInt()}%", style = MaterialTheme.typography.labelLarge.copy(color = InkBlack, fontWeight = FontWeight.Bold))
+                androidx.compose.material3.Slider(value = musicVolume, onValueChange = onMusicVolume, valueRange = 0f..1f)
+                Text("Effects volume  ${(sfxVolume * 100).toInt()}%", style = MaterialTheme.typography.labelLarge.copy(color = InkBlack, fontWeight = FontWeight.Bold))
+                androidx.compose.material3.Slider(value = sfxVolume, onValueChange = onSfxVolume, valueRange = 0f..1f)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,

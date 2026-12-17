@@ -117,6 +117,8 @@ fun NestScreen(
     val breedFirst by viewModel.breedFirst.collectAsStateWithLifecycle()
     val musicEnabled by viewModel.audioEngine.musicEnabled.collectAsStateWithLifecycle()
     val sfxEnabled by viewModel.audioEngine.sfxEnabled.collectAsStateWithLifecycle()
+    val musicVolume by viewModel.audioEngine.musicVolume.collectAsStateWithLifecycle()
+    val sfxVolume by viewModel.audioEngine.sfxVolume.collectAsStateWithLifecycle()
     val nowPlaying by viewModel.audioEngine.nowPlaying.collectAsStateWithLifecycle()
     val currentTrack by viewModel.audioEngine.currentTrackIndex.collectAsStateWithLifecycle()
     val shuffle by viewModel.audioEngine.shuffleEnabled.collectAsStateWithLifecycle()
@@ -433,6 +435,10 @@ fun NestScreen(
                             musicEnabled = musicEnabled,
                             sfxEnabled = sfxEnabled,
                             nowPlaying = nowPlaying,
+                            musicVolume = musicVolume,
+                            sfxVolume = sfxVolume,
+                            onMusicVolume = { viewModel.audioEngine.setMusicVolume(it) },
+                            onSfxVolume = { viewModel.audioEngine.setSfxVolume(it) },
                             trackNames = viewModel.audioEngine.trackNames,
                             currentTrack = currentTrack,
                             shuffle = shuffle,
