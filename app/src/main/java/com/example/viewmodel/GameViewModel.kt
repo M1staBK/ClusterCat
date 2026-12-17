@@ -208,10 +208,7 @@ class GameViewModel(
         val ready = _nowEpochMs.value >= egg.readyAtEpochMs
 
         if (!ready) {
-            audioEngine.playEggTap()
-            viewModelScope.launch {
-                repository.warmEgg(currentUserId, egg, reduceMs = 1500L)
-            }
+            audioEngine.playEggTap()  // tapping only wiggles the egg, it no longer shortens the wait
             return
         }
 

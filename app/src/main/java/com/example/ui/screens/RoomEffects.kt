@@ -263,7 +263,6 @@ private fun DrawScope.fxStars(t: Float) {
     }
     fxFireflies(t, 12)
     // moon light on the floor
-    glow(100f, 780f, 260f, Color(0xFF9FB4FF), 0.07f)
 }
 
 private fun DrawScope.fxNeon(t: Float) {
@@ -273,10 +272,6 @@ private fun DrawScope.fxNeon(t: Float) {
     drawRect(Color(0xFF3DE1FF), Offset(-20f, y - 8f), Size(RW + 40f, 16f), 0.06f)
     drawLine(Color(0xFF3DE1FF), Offset(-20f, y), Offset(RW + 20f, y), 2f, StrokeCap.Butt, null, 0.35f)
     val pulse = 0.5f + 0.5f * wave(t, 4f)
-    glow(60f, 1290f, 130f, Color(0xFF3DE1FF), 0.10f + 0.16f * pulse)
-    glow(612f, 1230f, 130f, Color(0xFFFF2E93), 0.08f + 0.14f * (1f - pulse))
-    glow(330f, 900f, 200f, Color(0xFF7B4DFF), 0.05f + 0.07f * pulse)
-    glow(RW / 2f, WALL_BOTTOM - 14f, 340f, Color(0xFFFF2E93), 0.06f + 0.06f * wave(t, 3f))
     // data sparks running along the floor lines
     for (i in 0 until 8) {
         val q = loop(t, if (i % 2 == 0) 10f else 12f, noise(i, 31))

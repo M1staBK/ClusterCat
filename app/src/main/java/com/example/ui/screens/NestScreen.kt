@@ -67,6 +67,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.HatchOutcome
 import com.example.game.CatCatalog
 import com.example.game.CatEntity
+import com.example.game.EggEntity
 import com.example.game.PlayerProfile
 import com.example.game.Progression
 import com.example.game.RoomStyles
@@ -127,6 +128,7 @@ fun NestScreen(
     var showSettings by remember { mutableStateOf(false) }
     var showDailyDialog by remember { mutableStateOf(false) }
     var decorSlot by remember { mutableStateOf<Int?>(null) }
+    var rushPending by remember { mutableStateOf<EggEntity?>(null) }
     var inspectedCat by remember { mutableStateOf<CatEntity?>(null) }
 
     Box(
@@ -208,7 +210,7 @@ fun NestScreen(
                         onCatDrop = { cat, x, y -> viewModel.moveCat(cat, x, y) },
                         onCatToCarrier = { viewModel.storeCat(it) },
                         onEggTap = { viewModel.onEggTapped(it) },
-                        onRushEgg = { viewModel.rushEgg(it) },
+                        onRushEgg = { rushPending = it },
                         onEmptyBedTap = { slot, open ->
                             if (open) {
                                 viewModel.layEggNow()
@@ -359,6 +361,20 @@ fun NestScreen(
                         )
                     }
 
+                    rushPending?.let { egg ->
+                        val cost = 1 + egg.rarity.rank
+                        androidx.compose.material3.AlertDialog(
+                            onDismissRequest = { rushPending = null },
+                            title = { Text("Finish this egg now?") },
+                            text = { Text("Skipping the wait costs $cost yarn. The ${egg.rarity.label.lowercase()} egg will be ready to open right away.") },
+                            confirmButton = {
+                                androidx.compose.material3.TextButton(onClick = { viewModel.rushEgg(egg); rushPending = null }) { Text("Spend $cost yarn") }
+                            },
+                            dismissButton = {
+                                androidx.compose.material3.TextButton(onClick = { rushPending = null }) { Text("Keep waiting") }
+                            },
+                        )
+                    }
                     decorSlot?.let { slot ->
                         DecorPicker(
                             slot = slot,
@@ -1014,7 +1030,7 @@ private fun PartCircle(label: String, partId: String, bodyId: String, headId: St
     val sp = CatCatalog.getCat(partId)
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
-            modifier = Modifier.size(70.dp).clip(CircleShape).background(Color.White).border(3.dp, RarityCursed, CircleShape),
+            modifier = Modifier.size(70.dp).clip(CircleShape).background(Color.White).border(3.dp, sp.rarity.color, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             // the whole cat of that species, zoomed in on the part

@@ -68,13 +68,9 @@ internal fun DrawScope.glow(cx: Float, cy: Float, r: Float, c: Color, a: Float =
     )
 }
 
-/** A soft elliptical shadow on the floor. */
+/** A flat little shadow on the floor (hand-drawn look: no blur). */
 internal fun DrawScope.softShadow(cx: Float, cy: Float, rx: Float, ry: Float, a: Float = 0.35f) {
-    val steps = 5
-    for (i in 0 until steps) {
-        val f = 1f - i / steps.toFloat() * 0.75f
-        drawOval(Color.Black, Offset(cx - rx * f, cy - ry * f), Size(rx * 2f * f, ry * 2f * f), a / steps * 1.6f)
-    }
+    drawOval(INK, Offset(cx - rx * 0.9f, cy - ry * 0.8f), Size(rx * 1.8f, ry * 1.6f), (a * 0.45f).coerceAtMost(0.2f))
 }
 
 private fun DrawScope.poly(c: Color, a: Float, vararg p: Float) {
@@ -121,10 +117,10 @@ internal fun DrawScope.drawFloor(f: FloorStyle) {
         FloorKind.MOSS -> floorMoss(c1, c2)
     }
     // light falls off towards the back wall and the front edge
-    vGrad(-100f, WALL_BOTTOM - 4f, RW + 200f, 120f, Color.Black.copy(alpha = 0.42f), Color.Transparent)
-    vGrad(-100f, FLOOR_END - 260f, RW + 200f, 330f, Color.Transparent, Color.Black.copy(alpha = 0.32f))
-    hGrad(-100f, WALL_BOTTOM, 140f, FLOOR_END - WALL_BOTTOM, Color.Black.copy(alpha = 0.25f), Color.Transparent)
-    hGrad(RW - 40f, WALL_BOTTOM, 140f, FLOOR_END - WALL_BOTTOM, Color.Transparent, Color.Black.copy(alpha = 0.25f))
+    vGrad(-100f, WALL_BOTTOM - 4f, RW + 200f, 120f, Color.Black.copy(alpha = 0.10f), Color.Transparent)
+    vGrad(-100f, FLOOR_END - 260f, RW + 200f, 330f, Color.Transparent, Color.Black.copy(alpha = 0.08f))
+    hGrad(-100f, WALL_BOTTOM, 140f, FLOOR_END - WALL_BOTTOM, Color.Black.copy(alpha = 0.06f), Color.Transparent)
+    hGrad(RW - 40f, WALL_BOTTOM, 140f, FLOOR_END - WALL_BOTTOM, Color.Transparent, Color.Black.copy(alpha = 0.06f))
 }
 
 private fun DrawScope.floorPlanks(c1: Color, c2: Color) {
@@ -143,10 +139,10 @@ private fun DrawScope.floorPlanks(c1: Color, c2: Color) {
                 val tg = t0 + (t1 - t0) * (0.2f + g * 0.27f + noise(r, b, 10 + g) * 0.1f)
                 floorLine(u + 0.02f, tg, u + len - 0.02f, tg, c2.darker(0.2f), 1.4f, 0.28f)
             }
-            floorLine(u + len, t0, u + len, t1, c2.darker(0.45f), 2.2f, 0.85f)
+            floorLine(u + len, t0, u + len, t1, INK, 2.6f, 0.8f)
             u += len; b++
         }
-        floorLine(-0.2f, t1, 1.2f, t1, c2.darker(0.5f), 2.6f, 0.8f)
+        floorLine(-0.2f, t1, 1.2f, t1, INK, 3.2f, 0.85f)
     }
 }
 
@@ -223,10 +219,10 @@ private fun DrawScope.floorTatami(c1: Color, c2: Color) {
                 floorLine(u + 0.01f, tl, u + w - 0.01f, tl, c2, 1.3f, 0.28f)
             }
             // dark cloth border
-            floorLine(u, t0, u + w, t0, c2.darker(0.55f), 4f, 0.9f)
-            floorLine(u, t1, u + w, t1, c2.darker(0.55f), 4f, 0.9f)
-            floorLine(u, t0, u, t1, c2.darker(0.55f), 4f, 0.9f)
-            floorLine(u + w, t0, u + w, t1, c2.darker(0.55f), 4f, 0.9f)
+            floorLine(u, t0, u + w, t0, INK, 4f, 0.85f)
+            floorLine(u, t1, u + w, t1, INK, 4f, 0.85f)
+            floorLine(u, t0, u, t1, INK, 4f, 0.85f)
+            floorLine(u + w, t0, u + w, t1, INK, 4f, 0.85f)
             u += w
         }
     }
@@ -243,8 +239,8 @@ private fun DrawScope.floorChecker(c1: Color, c2: Color) {
             floorQuad(u0, u1, t0, t0 + (t1 - t0) * 0.18f, Color.White, 0.1f)
         }
     }
-    for (r in 0..rows) floorLine(-0.2f, rowT(r, rows), 1.2f, rowT(r, rows), Color.Black, 1.5f, 0.22f)
-    for (k in -1..cols + 1) floorLine(k / cols.toFloat(), 0f, k / cols.toFloat(), 1f, Color.Black, 1.5f, 0.22f)
+    for (r in 0..rows) floorLine(-0.2f, rowT(r, rows), 1.2f, rowT(r, rows), INK, 2.4f, 0.7f)
+    for (k in -1..cols + 1) floorLine(k / cols.toFloat(), 0f, k / cols.toFloat(), 1f, INK, 2.4f, 0.7f)
 }
 
 private fun DrawScope.floorCarpet(c1: Color, c2: Color) {
@@ -384,10 +380,6 @@ internal fun DrawScope.drawWall(w: WallStyle) {
         WallKind.HEARTS -> wallHearts(c1, c2)
     }
     // ceiling shade (also keeps the HUD readable), room corners, skirting board
-    vGrad(-100f, -100f, RW + 200f, 330f, Color.Black.copy(alpha = 0.55f), Color.Transparent)
-    hGrad(-100f, -100f, 190f, WALL_BOTTOM + 100f, Color.Black.copy(alpha = 0.35f), Color.Transparent)
-    hGrad(RW - 90f, -100f, 190f, WALL_BOTTOM + 100f, Color.Transparent, Color.Black.copy(alpha = 0.35f))
-    vGrad(-100f, WALL_BOTTOM - 150f, RW + 200f, 150f, Color.Transparent, Color.Black.copy(alpha = 0.28f))
     skirting(if (w.kind == WallKind.GRID) c1.lighter(0.1f) else c2.darker(0.35f), w.kind == WallKind.GRID, c2)
 }
 
@@ -476,7 +468,6 @@ private fun DrawScope.wallShoji(c1: Color, c2: Color) {
     var x = -56f
     while (x < RW + 112f) {
         // paper with warm light behind it
-        glow(x + colW / 2f, 280f, 230f, Color(0xFFFFE8B0), 0.25f)
         fillRect(x - 3f, -100f, 6f, WALL_BOTTOM + 100f, frame)
         fillRect(x - 3f, -100f, 2f, WALL_BOTTOM + 100f, Color.White, 0.2f)
         x += colW
@@ -544,12 +535,9 @@ private fun DrawScope.wallStarry(c1: Color, c2: Color) {
     for (i in 0 until 150) {
         val x = noise(i, 1) * RW; val y = noise(i, 2) * (WALL_BOTTOM - 60f)
         val r = 1.1f + noise(i, 3) * 2.2f
-        glow(x, y, r * 4f, Color(0xFFBFD4FF), 0.35f)
         drawCircle(Color.White, r, Offset(x, y), 0.55f + noise(i, 4) * 0.45f)
     }
     // soft nebula
-    glow(150f, 200f, 260f, Color(0xFF6C4FD1), 0.22f)
-    glow(520f, 380f, 240f, Color(0xFF2E9BD6), 0.18f)
 }
 
 private fun DrawScope.wallDots(c1: Color, c2: Color) {
@@ -632,7 +620,6 @@ private fun DrawScope.wallTorn(c1: Color, c2: Color) {
     for (s in 0 until 4) {
         val sx = 40f + noise(s, 5) * 600f
         vGrad(sx - 28f, -20f, 56f, 220f + noise(s, 6) * 200f, Color(0xFF2A1F14).copy(alpha = 0.34f), Color.Transparent)
-        glow(sx, 140f + noise(s, 7) * 90f, 70f, Color(0xFF2A1F14), 0.22f)
     }
     // where the paper has come off: bare plaster, and bricks in one big patch
     data class Hole(val cx: Float, val cy: Float, val w: Float, val h: Float, val brick: Boolean)
@@ -668,7 +655,6 @@ private fun DrawScope.wallTorn(c1: Color, c2: Color) {
                 }
             } else {
                 for (k in 0 until 7) {
-                    glow(h.cx + (noise(hi, k, 1) - 0.5f) * h.w, h.cy + (noise(hi, k, 2) - 0.5f) * h.h, 38f, Color(0xFF6A6258), 0.35f)
                 }
             }
             // shadow under the torn edge
@@ -701,7 +687,6 @@ private fun DrawScope.wallTorn(c1: Color, c2: Color) {
     drawPath(hole, Color(0xFF0F0B09))
     clipPath(hole) {
         for (k in 0 until 4) fillRect(180f, 188f + k * 26f, 130f, 9f, Color(0xFF3A2C20))
-        glow(240f, 230f, 60f, Color(0xFF5B4630), 0.35f)
     }
     drawPath(hole, plaster.lighter(0.15f), 0.9f, Stroke(3f))
 }
@@ -712,8 +697,11 @@ private fun DrawScope.wallTorn(c1: Color, c2: Color) {
 internal fun DrawScope.drawRoomStatic(wall: WallStyle, floor: FloorStyle) {
     drawFloor(floor)
     drawWall(wall)
-    // faint light spill on the floor below the wall
-    vGrad(-100f, WALL_BOTTOM + 3f, RW + 200f, 60f, Color.Black.copy(alpha = 0.22f), Color.Transparent)
+    drawShell(wall)
+    // a hard ink line where wall meets floor
+    inkLine(BX0, BY1, BX1, BY1, 4f)
+    drawGrain()
+    drawClutter()
 }
 
 internal fun roomTintFor(wall: WallStyle): Color = col(wall.c1)
