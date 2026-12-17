@@ -108,7 +108,7 @@ private fun inBed(u: Float, v: Float): Boolean {
     for (i in 0 until 4) {
         val a = (u - BED_U[i]) / 0.16f
         val b = (v - (BED_V[i] + 0.012f)) / 0.058f
-        if (a * a + b * b < 1f) return true
+        if (kotlin.math.abs(a) + kotlin.math.abs(b) < 1f) return true
     }
     return false
 }
@@ -122,6 +122,8 @@ private class FieldGeom {
     var offY = 0f
     /** Where cats can go to play: (u, v) in front of each playable decoration. */
     var playSpots: List<Pair<Float, Float>> = emptyList()
+    /** Beds that are open and have no egg: a cat can go to sleep there and lay one. */
+    var freeBeds: Set<Int> = emptySet()
 
     fun update(width: Float, height: Float) {
         w = width
@@ -156,6 +158,11 @@ private class Mover(u0: Float, v0: Float, seed: Int) {
     var dragging = false
     /** True while walking to a decoration to play with it. */
     var toPlay = false
+    /** Bed this cat is heading to / sleeping in to lay an egg (-1 = none). */
+    var bedSlot = -1
+    var laying = false
+    /** Set when the nap is over: the slot to lay an egg in. */
+    var layReady = -1
     val rng = java.util.Random(seed.toLong())
 }
 
@@ -185,9 +192,13 @@ private fun pickTarget(m: Mover, spots: List<Pair<Float, Float>>) {
     m.targetV = m.v
 }
 
-private fun stepMover(m: Mover, dt: Float, spots: List<Pair<Float, Float>>) {
+private fun stepMover(m: Mover, dt: Float, spots: List<Pair<Float, Float>>, freeBeds: Set<Int>, claimed: Set<Int>) {
     m.pose.time += dt
-    if (m.dragging) return
+    if (m.dragging) {
+        m.bedSlot = -1
+        m.laying = false
+        return
+    }
     when (m.mode) {
         1 -> {
             val dx = (m.targetU - m.u) * IMG_W
@@ -195,7 +206,20 @@ private fun stepMover(m: Mover, dt: Float, spots: List<Pair<Float, Float>>) {
             val dist = sqrt(dx * dx + dy * dy)
             if (dist < 3f) {
                 m.pose.moving = false
-                if (m.toPlay) {
+                if (m.bedSlot >= 0) {
+                    if (m.bedSlot in freeBeds) {
+                        // curl up in the bed; the egg comes when the nap is over
+                        m.mode = 3
+                        m.laying = true
+                        m.pose.rest = true
+                        m.pose.sleeping = true
+                        m.timer = 6f + m.rng.nextFloat() * 3f
+                    } else {
+                        m.bedSlot = -1
+                        m.mode = 0
+                        m.timer = 1f
+                    }
+                } else if (m.toPlay) {
                     m.mode = 4
                     m.pose.playing = true
                     m.timer = 3.5f + m.rng.nextFloat() * 3f
@@ -216,14 +240,31 @@ private fun stepMover(m: Mover, dt: Float, spots: List<Pair<Float, Float>>) {
         else -> {
             m.pose.moving = false
             m.timer -= dt
-            if (m.timer <= 0f) {
+            if (m.timer <= 0f && m.laying) {
+                m.laying = false
+                m.layReady = m.bedSlot
+                m.bedSlot = -1
+                m.pose.rest = false
+                m.pose.sleeping = false
+                m.mode = 0
+                m.timer = 2f
+            } else if (m.timer <= 0f) {
                 val r = m.rng.nextFloat()
                 m.pose.rest = false
                 m.pose.sleeping = false
                 m.pose.playing = false
                 when {
                     r < 0.55f -> {
-                        pickTarget(m, spots)
+                        val avail = freeBeds.filter { it !in claimed }
+                        if (avail.isNotEmpty() && m.rng.nextFloat() < 0.6f) {
+                            val slot = avail[m.rng.nextInt(avail.size)]
+                            m.bedSlot = slot
+                            m.toPlay = false
+                            m.targetU = BED_U[slot]
+                            m.targetV = BED_V[slot] + 0.015f
+                        } else {
+                            pickTarget(m, spots)
+                        }
                         m.mode = 1
                     }
                     r < 0.78f -> {
@@ -279,9 +320,11 @@ internal fun RoomPlayfield(
     onEggTap: (EggEntity) -> Unit,
     onRushEgg: (EggEntity) -> Unit,
     onEmptyBedTap: (slot: Int, open: Boolean) -> Unit,
+    onCatLaidEgg: (catId: String, slot: Int) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val geom = remember { FieldGeom() }
+    val layEgg by rememberUpdatedState(onCatLaidEgg)
     val movers = remember { HashMap<String, Mover>() }
     var orderTick by remember { mutableIntStateOf(0) }
 
@@ -304,7 +347,16 @@ internal fun RoomPlayfield(
             androidx.compose.runtime.withFrameNanos { now ->
                 if (last != 0L) {
                     val dt = ((now - last) / 1_000_000_000f).coerceIn(0f, 0.05f)
-                    for (m in movers.values) stepMover(m, dt, geom.playSpots)
+                    val claimed = HashSet<Int>()
+                    for (m in movers.values) if (m.bedSlot >= 0) claimed.add(m.bedSlot)
+                    for ((id, m) in movers) {
+                        stepMover(m, dt, geom.playSpots, geom.freeBeds, claimed)
+                        if (m.layReady >= 0) {
+                            val slot = m.layReady
+                            m.layReady = -1
+                            layEgg(id, slot)
+                        }
+                    }
                     acc += dt
                     if (acc > 0.3f) {
                         acc = 0f
@@ -324,6 +376,12 @@ internal fun RoomPlayfield(
     val toCarrier by rememberUpdatedState(onCatToCarrier)
     val toVoid by rememberUpdatedState(onCatToVoid)
     var voidHot by remember { mutableStateOf(false) }
+    var voidNear by remember { mutableStateOf(false) }
+    val voidOpen by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (voidNear || voidHot) 1f else 0f,
+        animationSpec = androidx.compose.animation.core.tween(280),
+        label = "voidOpen",
+    )
     val tapCrate by rememberUpdatedState(onCrateTap)
     var crateHot by remember { mutableStateOf(false) }
     val tapEgg by rememberUpdatedState(onEggTap)
@@ -336,6 +394,7 @@ internal fun RoomPlayfield(
         val wPx = with(density) { maxWidth.toPx() }
         val hPx = with(density) { maxHeight.toPx() }
         geom.update(wPx, hPx)
+        geom.freeBeds = (0 until bedsOpen).filter { sl -> eggs.none { it.slotIndex == sl } }.toSet()
 
         // play spots: in front of each playable decoration
         geom.playSpots = remember(decor) {
@@ -362,6 +421,7 @@ internal fun RoomPlayfield(
             crateY = CRATE_V * RH,
             crateHot = crateHot,
             voidHot = voidHot,
+            voidOpen = voidOpen,
             zoom = geom.scale,
             offX = geom.offX,
             offY = geom.offY,
@@ -419,14 +479,13 @@ internal fun RoomPlayfield(
                     )
                 }
             } else if (slot == firstFree) {
-                val waitSeconds = ((nextLayAtMs - nowEpochMs).coerceAtLeast(0L) / 1000L) + 1L
                 Box(
                     modifier = Modifier
                         .offset { IntOffset((cx - eggPx * 0.9f).toInt(), (cy - eggPx * 0.3f).toInt()) }
                         .background(Color.Black.copy(alpha = 0.5f), RoundedCornerShape(50))
                         .padding(horizontal = 8.dp, vertical = 2.dp),
                 ) {
-                    Text("Egg in ${waitSeconds}s", style = MaterialTheme.typography.labelSmall.copy(color = ParchmentCream, fontSize = 11.sp))
+                    Text("Send a cat to bed", style = MaterialTheme.typography.labelSmall.copy(color = ParchmentCream, fontSize = 11.sp))
                 }
             }
         }
@@ -644,6 +703,9 @@ internal fun RoomPlayfield(
                                         val va = (pos.x - geom.sx(VOID_U)) / (IMG_W * geom.scale * 0.11f)
                                         val vb = (pos.y - geom.sy(VOID_V + 0.01f)) / (IMG_H * geom.scale * 0.05f)
                                         val nowVoid = PAINTED_ROOMS && va * va + vb * vb < 1f
+                                        val na = (pos.x - geom.sx(VOID_U)) / (IMG_W * geom.scale * 0.26f)
+                                        val nb = (pos.y - geom.sy(VOID_V + 0.01f)) / (IMG_H * geom.scale * 0.11f)
+                                        voidNear = PAINTED_ROOMS && na * na + nb * nb < 1f
                                         if (nowVoid != inVoid) {
                                             inVoid = nowVoid
                                             voidHot = nowVoid
@@ -655,6 +717,7 @@ internal fun RoomPlayfield(
                                     m.pose.held = false
                                     crateHot = false
                                     voidHot = false
+                                    voidNear = false
                                     if (inVoid) {
                                         toVoid(h.cat)
                                     } else if (inZone) {
@@ -700,7 +763,7 @@ internal fun RoomPlayfield(
                     Text("TAP!", style = MaterialTheme.typography.labelSmall.copy(color = InkBlack, fontWeight = FontWeight.Bold, fontSize = 11.sp))
                 } else {
                     Text(
-                        "${(remainingMs / 1000L) + 1}s ",
+                        "${fmtWait(remainingMs)} ",
                         style = MaterialTheme.typography.labelSmall.copy(color = ParchmentCream, fontWeight = FontWeight.Bold, fontSize = 11.sp),
                     )
                     YarnIcon(iconSize = 14.dp)
@@ -711,3 +774,16 @@ internal fun RoomPlayfield(
     }
 }
 
+
+/** 1h 05m / 12m 30s / 45s: hatch waits are mostly minutes now. */
+private fun fmtWait(ms: Long): String {
+    val t = (ms / 1000L) + 1L
+    val h = t / 3600L
+    val m = (t % 3600L) / 60L
+    val sec = t % 60L
+    return when {
+        h > 0 -> "${h}h ${m.toString().padStart(2, '0')}m"
+        m > 0 -> "${m}m ${sec.toString().padStart(2, '0')}s"
+        else -> "${sec}s"
+    }
+}

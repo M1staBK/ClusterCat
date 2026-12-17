@@ -168,7 +168,7 @@ class GameRepository(context: Context) {
     ): Result<Unit> = mutate {
         require(slotIndex in 0..5) { "Invalid egg slotIndex" }
         check(eggsFlow.value.none { it.slotIndex == slotIndex }) { "Egg slot already in use" }
-        val duration = hatchSeconds(currentProfile(), traits.durationSeconds.coerceIn(1L, 3600L))
+        val duration = hatchSeconds(currentProfile(), traits.durationSeconds.coerceIn(1L, 86_400L))
         val egg = EggEntity(
             id = newEggId("egg"),
             userId = userId,
@@ -299,8 +299,8 @@ class GameRepository(context: Context) {
             mutant = egg.mutant,
             generation = (maxGeneration + 1).coerceIn(1, 99999),
             pinned = false,
-            posX = 0.12 + Random.nextDouble() * 0.76,
-            posY = 0.10 + Random.nextDouble() * 0.80,
+            posX = bedSpawnX(egg.slotIndex) + (Random.nextDouble() - 0.5) * 0.06,
+            posY = bedSpawnY(egg.slotIndex) + Random.nextDouble() * 0.03,
         )
 
         val oldSet = p.discoveredCatIds.toSet()
@@ -370,7 +370,7 @@ class GameRepository(context: Context) {
             rarityFloor = com.example.game.MutationRarity.RARE,
             soupBoosted = true,
         )
-        val duration = hatchSeconds(p, traits.durationSeconds.coerceIn(1L, 3600L))
+        val duration = hatchSeconds(p, traits.durationSeconds.coerceIn(1L, 86_400L))
         val egg = EggEntity(
             id = newEggId("soup_egg"),
             userId = userId,
@@ -544,6 +544,12 @@ class GameRepository(context: Context) {
         profileFlow.value = next.copy(decor = newDecor)
         spent
     }
+
+    // beds in room space (same numbers as RoomField): a hatched cat appears just in front of its bed
+    private val bedU = doubleArrayOf(0.498, 0.262, 0.740, 0.491)
+    private val bedV = doubleArrayOf(0.579, 0.725, 0.722, 0.943)
+    private fun bedSpawnX(slot: Int) = ((bedU[slot.coerceIn(0, 3)] - 0.07) / 0.86).coerceIn(0.03, 0.97)
+    private fun bedSpawnY(slot: Int) = ((bedV[slot.coerceIn(0, 3)] + 0.04 - 0.475) / 0.49).coerceIn(0.0, 1.0)
 
     /** Egg hatch time after the decoration bonus. */
     private fun hatchSeconds(p: PlayerProfile, seconds: Long): Long {

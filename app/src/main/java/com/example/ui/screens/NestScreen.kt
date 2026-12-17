@@ -210,6 +210,7 @@ fun NestScreen(
                         onCatDrop = { cat, x, y -> viewModel.moveCat(cat, x, y) },
                         onCatToCarrier = { viewModel.storeCat(it) },
                         onCatToVoid = { viewModel.sacrificeCatToVoid(it) },
+                        onCatLaidEgg = { id, slot -> viewModel.catLaidEgg(id, slot) },
                         onEggTap = { viewModel.onEggTapped(it) },
                         onRushEgg = { rushPending = it },
                         onEmptyBedTap = { slot, open ->

@@ -18,12 +18,12 @@ enum class MutationRarity(
     val weight: Int,
     val hatchSeconds: Long,
 ) {
-    COMMON("Common", RarityCommon, 15L, 0, 34, 20L),
+    COMMON("Common", RarityCommon, 15L, 0, 34, 30L),
     UNCOMMON("Uncommon", RarityUncommon, 30L, 1, 26, 45L),
-    RARE("Rare", RarityRare, 65L, 2, 14, 120L),
-    EPIC("Epic", RarityEpic, 140L, 3, 7, 300L),
+    RARE("Rare", RarityRare, 65L, 2, 14, 60L),
+    EPIC("Epic", RarityEpic, 140L, 3, 7, 180L),
     LEGENDARY("Legendary", RarityLegendary, 300L, 4, 3, 600L),
-    CURSED("Cursed", RarityCursed, 450L, 5, 2, 900L);
+    CURSED("Cursed", RarityCursed, 450L, 5, 2, 1800L);
 
     companion object {
         fun fromRaw(raw: String): MutationRarity =

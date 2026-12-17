@@ -146,7 +146,6 @@ class GameViewModel(
                 delay(500L)
                 val now = System.currentTimeMillis()
                 _nowEpochMs.value = now
-                autoLayTick(now)
             }
         }
     }
@@ -180,6 +179,17 @@ class GameViewModel(
         val traits = CatGenetics.breedEgg(nestCats = cats)
         repository.spawnEgg(currentUserId, slot, traits)
             .onFailure { _statusBanner.value = it.message ?: "Failed to lay egg" }
+    }
+
+    /** A cat has slept in an empty bed for a while: it lays an egg there. */
+    fun catLaidEgg(catId: String, slot: Int) {
+        val profile = (profileState.value as? UiState.Success)?.data ?: return
+        val cats = (catsState.value as? UiState.Success)?.data ?: return
+        val eggs = (eggsState.value as? UiState.Success)?.data ?: return
+        if (slot !in 0 until openBeds(profile) || eggs.any { it.slotIndex == slot }) return
+        val mother = cats.firstOrNull { it.id == catId } ?: return
+        val pool = activeCats(cats).ifEmpty { listOf(mother) }
+        viewModelScope.launch { layEggInSlot(slot, pool, playSound = true) }
     }
 
     /** Optional shortcut: tap an empty egg slot to lay an egg right now instead of waiting. */

@@ -102,7 +102,7 @@ fun CatSprite(
     animate: Boolean = true,
     silhouette: Boolean = false,
     showHalo: Boolean = true,
-    showShadow: Boolean = true,
+    showShadow: Boolean = false,
     pose: CatPose? = null,
     /** Species of the head and tail for hybrid cats (null = same as [speciesId]). */
     headId: String? = null,

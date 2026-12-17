@@ -77,6 +77,7 @@ internal fun RoomLayers(
     crateY: Float,
     crateHot: Boolean,
     voidHot: Boolean = false,
+    voidOpen: Float = 0f,
     zoom: Float,
     offX: Float,
     offY: Float,
@@ -121,7 +122,7 @@ internal fun RoomLayers(
                     drawDecorSlot(decor.getOrElse(1) { "" }, 1, t, roomId)
                     drawCrate(crateX, crateY, crateHot, t)
                 } else {
-                    drawVoidFlap(t, voidHot)
+                    drawVoidFlap(t, voidHot, voidOpen)
                 }
                 if (painted && crateHot) {
                     // the painted carrier is the drop target: ring it in gold while a cat is dragged over it
@@ -391,81 +392,101 @@ private fun DrawScope.fxHearts(t: Float) {
 
 // ------------------------------------------------------------------ beds
 
-private class BedStyle(
-    val rim: Color,
-    val side: Color,
-    val inner: Color,
-    val line: Color,
-    val neon: Boolean = false,
-)
-
-private fun bedStyle(roomId: String): BedStyle = when (roomId) {
-    "neon" -> BedStyle(Color(0xFF5A3A93), Color(0xFF2E1D52), Color(0xFF140C28), Color(0xFFC08BFF), neon = true)
-    "cafe" -> BedStyle(Color(0xFFF6EEDD), Color(0xFFC9A57A), Color(0xFF8E9A6C), Color(0xFF3B2A1B))
-    "night" -> BedStyle(Color(0xFFD9DCF2), Color(0xFF6B72A8), Color(0xFF2A2E57), Color(0xFF13152B))
-    else -> BedStyle(Color(0xFFF4EBDD), Color(0xFFB9977F), Color(0xFF6B5546), Color(0xFF3A2A22))
-}
-
-/** A round cat bed (cushion rim, dark hollow) drawn to fit the box it is given. */
+/** A square cat bed seen in perspective: cream rim with brown dots, brown mat. Locked beds are grey with a lock. */
 @Composable
-internal fun BedSprite(roomId: String, dim: Boolean, modifier: Modifier = Modifier) {
-    val st = bedStyle(roomId)
+internal fun BedSprite(roomId: String, dim: Boolean, level: Int = 0, modifier: Modifier = Modifier) {
+    val neon = roomId == "neon"
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
         val lw = (w * 0.012f).coerceAtLeast(1.5f)
-        // soft ground shadow
-        drawOval(Color.Black.copy(alpha = 0.20f), Offset(w * 0.03f, h * 0.38f), Size(w * 0.94f, h * 0.62f))
-        // cushion side
-        drawOval(st.side, Offset(0f, h * 0.22f), Size(w, h * 0.72f))
-        drawOval(st.line, Offset(0f, h * 0.22f), Size(w, h * 0.72f), style = Stroke(lw))
-        // rim top
-        drawOval(st.rim, Offset(0f, h * 0.04f), Size(w, h * 0.74f))
-        // fluffy bumps along the rim
-        for (i in 0 until 16) {
-            val a = i / 16f * 2f * PI.toFloat()
-            val bx = w * 0.5f + cos(a) * w * 0.47f
-            val by = h * 0.41f + sin(a) * h * 0.355f
-            drawCircle(st.rim, h * 0.075f, Offset(bx, by))
+        fun diamond(x0: Float, y0: Float, x1: Float, y1: Float, yOff: Float = 0f) = Path().apply {
+            moveTo((x0 + x1) / 2f, y0 + yOff)
+            lineTo(x1, (y0 + y1) / 2f + yOff)
+            lineTo((x0 + x1) / 2f, y1 + yOff)
+            lineTo(x0, (y0 + y1) / 2f + yOff)
+            close()
         }
-        drawOval(st.line, Offset(0f, h * 0.04f), Size(w, h * 0.74f), style = Stroke(lw))
-        // hollow
-        drawOval(st.inner, Offset(w * 0.13f, h * 0.15f), Size(w * 0.74f, h * 0.50f))
-        drawOval(st.line.copy(alpha = 0.6f), Offset(w * 0.13f, h * 0.15f), Size(w * 0.74f, h * 0.50f), style = Stroke(lw * 0.8f))
-        drawOval(Color.White.copy(alpha = if (st.neon) 0.06f else 0.12f), Offset(w * 0.2f, h * 0.2f), Size(w * 0.4f, h * 0.14f))
-        if (st.neon) {
-            drawOval(Color(0xFFB26BFF).copy(alpha = 0.55f), Offset(0f, h * 0.04f), Size(w, h * 0.74f), style = Stroke(lw * 1.8f))
+        val rimC = if (dim) Color(0xFFB8B8BC) else if (neon) Color(0xFF4B2F80) else Color(0xFFF4E9D3)
+        val sideC = if (dim) Color(0xFF8E8E93) else if (neon) Color(0xFF2A1A4D) else Color(0xFFD9C6A3)
+        val matC = if (dim) Color(0xFF9D9DA2) else if (neon) Color(0xFF140C28) else Color(0xFF8A5E3F)
+        val lineC = if (dim) Color(0xFF5E5E63) else if (neon) Color(0xFFC08BFF) else Color(0xFF5B3A26)
+        // shadow
+        drawPath(diamond(w * 0.02f, h * 0.10f, w * 0.98f, h * 0.98f, h * 0.02f), Color.Black.copy(alpha = 0.18f))
+        // thickness
+        drawPath(diamond(0f, 0.04f * h, w, 0.90f * h, h * 0.07f), sideC)
+        drawPath(diamond(0f, 0.04f * h, w, 0.90f * h, h * 0.07f), lineC, style = Stroke(lw))
+        // rim
+        val rim = diamond(0f, 0.04f * h, w, 0.90f * h)
+        drawPath(rim, rimC)
+        // dots along the rim
+        if (!dim) {
+            val dotC = if (neon) Color(0xFFC08BFF) else Color(0xFF8A5E3F)
+            // dots on the rim, midway between the outer and inner diamond edges
+            val ox = w * 0.5f; val oy = h * 0.47f
+            val corners = listOf(
+                Offset(ox, h * 0.10f), Offset(w * 0.93f, oy), Offset(ox, h * 0.84f), Offset(w * 0.07f, oy),
+            )
+            for (k in 0 until 4) {
+                val p0 = corners[k]; val p1 = corners[(k + 1) % 4]
+                for (i in 0 until 4) {
+                    val f = (i + 0.5f) / 4f
+                    drawCircle(dotC, w * 0.016f, Offset(p0.x + (p1.x - p0.x) * f, p0.y + (p1.y - p0.y) * f))
+                }
+            }
         }
-        if (dim) drawOval(Color.Black.copy(alpha = 0.38f), Offset(0f, h * 0.04f), Size(w, h * 0.90f))
+        // mat
+        drawPath(diamond(w * 0.14f, h * 0.17f, w * 0.86f, h * 0.77f), matC)
+        drawPath(diamond(w * 0.14f, h * 0.17f, w * 0.86f, h * 0.77f), lineC.copy(alpha = 0.6f), style = Stroke(lw * 0.8f))
+        drawPath(rim, lineC, style = Stroke(lw))
+        if (dim) {
+            // padlock
+            val cx = w / 2f
+            val cy = h * 0.47f
+            val r = w * 0.06f
+            drawRoundRect(Color(0xFF4A4A50), Offset(cx - r, cy - r * 0.2f), Size(r * 2f, r * 1.6f), androidx.compose.ui.geometry.CornerRadius(r * 0.3f))
+            drawArc(Color(0xFF4A4A50), 180f, 180f, false, Offset(cx - r * 0.65f, cy - r * 1.3f), Size(r * 1.3f, r * 1.4f), style = Stroke(r * 0.35f))
+        }
     }
 }
 
 
-/** The cat flap is The Void: a little swirling hole that glows when a cat is dragged over it. */
-private fun DrawScope.drawVoidFlap(t: Float, hot: Boolean) {
+/** The cat flap is The Void: the painted flap swings up as a cat comes near and shows a swirling hole. */
+private fun DrawScope.drawVoidFlap(t: Float, hot: Boolean, open: Float) {
+    if (open <= 0.01f) return
     val cx = VOID_U * RW
     val cy = VOID_V * RH
     val w = 54f
     val h = 42f
-    drawRoundRect(Color(0xFF1A0B2E), Offset(cx - w / 2f, cy - h / 2f), Size(w, h), androidx.compose.ui.geometry.CornerRadius(5f))
+    val top = cy - h / 2f
+    val vh = h * open
+    // the hole grows from the top as the flap lifts
+    drawRoundRect(Color(0xFF1A0B2E), Offset(cx - w / 2f, top), Size(w, vh), androidx.compose.ui.geometry.CornerRadius(5f))
     val spin = (t / 10f) * 360f
+    val ccy = top + vh / 2f
     for (i in 0 until 4) {
-        val r = 18f - i * 4f
+        val r = (18f - i * 4f) * open
         drawArc(
-            color = Color(0xFFB36BFF).copy(alpha = 0.35f + 0.15f * i),
+            color = Color(0xFFB36BFF).copy(alpha = (0.35f + 0.15f * i) * open),
             startAngle = spin * (1f + i * 0.4f) + i * 70f,
             sweepAngle = 250f,
             useCenter = false,
-            topLeft = Offset(cx - r, cy - r * 0.78f),
+            topLeft = Offset(cx - r, ccy - r * 0.78f),
             size = Size(r * 2f, r * 1.56f),
             style = Stroke(2.4f, cap = StrokeCap.Round),
         )
     }
-    drawCircle(Color.Black, 3.5f, Offset(cx, cy))
+    drawCircle(Color.Black, 3.5f * open, Offset(cx, ccy))
+    // the lifted flap: a thin wooden strip hinged at the top
+    val flapH = h * (1f - open) * 0.5f + 5f
+    drawRoundRect(
+        Color(0xFF8A5A3A).copy(alpha = 0.95f), Offset(cx - w / 2f - 2f, top - flapH + 3f), Size(w + 4f, flapH),
+        androidx.compose.ui.geometry.CornerRadius(3f),
+    )
     if (hot) {
         val pulse = 0.5f + 0.5f * wave(t, 1f)
         drawRoundRect(
-            Color(0xFFD9A6FF), Offset(cx - w / 2f - 6f, cy - h / 2f - 6f), Size(w + 12f, h + 12f),
+            Color(0xFFD9A6FF), Offset(cx - w / 2f - 6f, top - 6f), Size(w + 12f, vh + 12f),
             androidx.compose.ui.geometry.CornerRadius(9f), Stroke(4f), 0.5f + 0.5f * pulse,
         )
     }
