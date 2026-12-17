@@ -26,6 +26,12 @@ import kotlin.math.sin
 // down to WALL_BOTTOM, the floor the rest. Everything here is drawn once into a bitmap (see
 // RoomBackdrop) so it can be as detailed as it likes.
 
+/**
+ * true: the rooms are the painted backgrounds in res/drawable-nodpi (room_<theme>.jpg), with the
+ * painted carrier as the storage; the code-drawn rooms and decoration slots are only a fallback.
+ */
+internal const val PAINTED_ROOMS = true
+
 internal const val RW = 672f
 internal const val RH = 1368f
 internal const val WALL_BOTTOM = 650f

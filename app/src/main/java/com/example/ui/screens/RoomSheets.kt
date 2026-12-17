@@ -132,10 +132,10 @@ internal fun DenSheet(
     val floor = RoomStyles.activeFloor(profile)
     SheetFrame(
         title = "The Den",
-        subtitle = "Pick a theme, or mix a wall and a floor yourself. Everything you buy stays yours.",
+        subtitle = if (PAINTED_ROOMS) "Pick a room to move into. Everything you buy stays yours." else "Pick a theme, or mix a wall and a floor yourself. Everything you buy stays yours.",
         onDismiss = onDismiss,
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+        if (!PAINTED_ROOMS) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
             listOf("Themes", "Walls", "Floors").forEachIndexed { i, label ->
                 Surface(
                     modifier = Modifier.weight(1f).clickable { tab = i },

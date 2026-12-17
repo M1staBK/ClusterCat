@@ -93,8 +93,9 @@ private val BED_U = floatArrayOf(0.498f, 0.262f, 0.740f, 0.491f)
 private val BED_V = floatArrayOf(0.579f, 0.725f, 0.722f, 0.943f)
 
 /** The storage crate painted into the back-right corner of every room. */
-private const val CRATE_U = 0.600f
-private const val CRATE_V = 0.497f
+// the painted carrier sits at the right of the back wall; the drawn one a bit further in
+private val CRATE_U = if (PAINTED_ROOMS) 0.795f else 0.600f
+private val CRATE_V = if (PAINTED_ROOMS) 0.475f else 0.497f
 
 private fun floorLeft(v: Float) = 0.07f
 private fun floorRight(v: Float) = 0.93f
@@ -337,6 +338,7 @@ internal fun RoomPlayfield(
         geom.playSpots = remember(decor) {
             val list = ArrayList<Pair<Float, Float>>()
             for (slot in 0..1) {
+                if (PAINTED_ROOMS) break
                 val d = com.example.game.RoomStyles.decor(decor.getOrElse(slot) { "" })
                 if (d != null && d.playable) {
                     val x = if (slot == 0) DECOR_LEFT_X else DECOR_RIGHT_X
@@ -549,7 +551,7 @@ internal fun RoomPlayfield(
                             if (a * a + b * b < 1f) hit = Hit.OnCrate
                         }
 
-                        if (hit == null) {
+                        if (hit == null && !PAINTED_ROOMS) {
                             for (slot in 0..2) {
                                 val dx = if (slot == 0) DECOR_LEFT_X else if (slot == 1) DECOR_RIGHT_X else DECOR_WALL_X
                                 val dy = if (slot == 2) DECOR_WALL_Y else DECOR_FLOOR_Y - 90f

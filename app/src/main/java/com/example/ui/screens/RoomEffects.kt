@@ -10,6 +10,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -18,6 +19,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -78,8 +81,15 @@ internal fun RoomLayers(
     offY: Float,
     modifier: Modifier = Modifier,
 ) {
-    val bitmap by produceState<ImageBitmap?>(null, wall.id, floor.id) {
-        value = withContext(Dispatchers.Default) { renderStatic(wall, floor) }
+    val context = LocalContext.current
+    val paintedId = remember(roomId) {
+        if (PAINTED_ROOMS) context.resources.getIdentifier("room_$roomId", "drawable", context.packageName) else 0
+    }
+    val painted = paintedId != 0
+    val bitmap by produceState<ImageBitmap?>(null, wall.id, floor.id, paintedId) {
+        value = withContext(Dispatchers.Default) {
+            if (painted) ImageBitmap.imageResource(context.resources, paintedId) else renderStatic(wall, floor)
+        }
     }
     val transition = rememberInfiniteTransition(label = "room")
     val clock by transition.animateFloat(
@@ -94,6 +104,7 @@ internal fun RoomLayers(
         if (bmp != null) {
             drawImage(
                 image = bmp,
+                srcSize = IntSize(bmp.width, bmp.height),
                 dstOffset = IntOffset(offX.toInt(), offY.toInt()),
                 dstSize = IntSize((RW * zoom).toInt() + 1, (RH * zoom).toInt() + 1),
                 filterQuality = FilterQuality.Medium,
@@ -103,10 +114,16 @@ internal fun RoomLayers(
             scale(zoom, Offset.Zero) {
                 val t = clock
                 // far to near: wall item, floor items, crate, then the weather of the room
-                drawDecorSlot(decor.getOrElse(2) { "" }, 2, t, roomId)
-                drawDecorSlot(decor.getOrElse(0) { "" }, 0, t, roomId)
-                drawDecorSlot(decor.getOrElse(1) { "" }, 1, t, roomId)
-                drawCrate(crateX, crateY, crateHot, t)
+                if (!painted) {
+                    drawDecorSlot(decor.getOrElse(2) { "" }, 2, t, roomId)
+                    drawDecorSlot(decor.getOrElse(0) { "" }, 0, t, roomId)
+                    drawDecorSlot(decor.getOrElse(1) { "" }, 1, t, roomId)
+                    drawCrate(crateX, crateY, crateHot, t)
+                } else if (crateHot) {
+                    // the painted carrier is the drop target: ring it in gold while a cat is dragged over it
+                    val pulse = 0.5f + 0.5f * wave(t, 1f)
+                    drawOval(Color(0xFFF5C947), Offset(crateX - 110f, crateY - 120f), Size(220f, 150f), 0.5f + 0.4f * pulse, Stroke(5f))
+                }
                 drawFx(fx, t)
             }
         }
