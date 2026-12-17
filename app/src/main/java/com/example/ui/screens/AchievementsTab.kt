@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,9 +14,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,30 +35,23 @@ import androidx.compose.ui.unit.sp
 import com.example.game.AchievementDef
 import com.example.game.Achievements
 import com.example.game.PlayerProfile
-import com.example.ui.components.CurrencyPill
-import com.example.ui.components.SketchyCard
-import com.example.ui.components.SketchyCloseButton
 import com.example.ui.components.YarnIcon
 import com.example.ui.theme.GoldCompleted
 import com.example.ui.theme.InkBlack
 import com.example.ui.theme.InkCharcoal
 import com.example.ui.theme.MintProgressFill
 import com.example.ui.theme.MintRibbonActive
-import com.example.ui.theme.ParchmentCream
 import com.example.ui.theme.ParchmentWarm
 
 /**
- * The achievements list. Finished ones can be claimed for yarn (the premium currency). Claimable ones
- * come first, then the ones in progress, then the ones already claimed.
+ * The achievements list, shown as a tab of the Grimoire. Finished ones can be claimed for yarn (the
+ * premium currency). Claimable ones come first, then the ones in progress, then the claimed ones.
  */
 @Composable
-fun AchievementsDialog(
+internal fun AchievementsTabContent(
     profile: PlayerProfile,
     onClaim: (List<String>) -> Unit,
-    onDismiss: () -> Unit,
 ) {
-    BackHandler { onDismiss() }
-
     val sorted = remember(profile) {
         Achievements.all.sortedBy { def ->
             when {
@@ -75,83 +64,49 @@ fun AchievementsDialog(
     val claimable = Achievements.claimable(profile)
     val doneCount = Achievements.all.count { Achievements.isClaimed(profile, it) }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.65f))
-            .safeDrawingPadding()
-            .clickable(onClick = onDismiss)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        contentAlignment = Alignment.Center,
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        SketchyCard(
-            modifier = Modifier
-                .widthIn(max = 520.dp)
-                .fillMaxSize()
-                .clickable(enabled = false, onClick = {}),
-            containerColor = ParchmentCream,
-            cornerRadius = 20.dp,
-            shadowOffset = 5.dp,
+        Text(
+            text = "ACHIEVEMENTS",
+            style = MaterialTheme.typography.titleLarge.copy(color = InkBlack, fontWeight = FontWeight.Bold),
+        )
+        Text(
+            text = "$doneCount/${Achievements.all.size} claimed",
+            style = MaterialTheme.typography.labelMedium.copy(color = InkCharcoal, fontWeight = FontWeight.Bold),
+        )
+
+        Spacer(Modifier.height(8.dp))
+
+        Button(
+            onClick = { onClaim(claimable.map { it.id }) },
+            enabled = claimable.isNotEmpty(),
+            modifier = Modifier.fillMaxWidth().height(44.dp).testTag("claim_all_achievements"),
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = GoldCompleted,
+                contentColor = InkBlack,
+                disabledContainerColor = ParchmentWarm,
+                disabledContentColor = InkCharcoal,
+            ),
+            border = BorderStroke(2.dp, InkBlack),
         ) {
-            Column(
-                modifier = Modifier.fillMaxSize().padding(14.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "ACHIEVEMENTS",
-                            style = MaterialTheme.typography.titleLarge.copy(color = InkBlack, fontWeight = FontWeight.Bold),
-                        )
-                        Text(
-                            text = "$doneCount/${Achievements.all.size} claimed",
-                            style = MaterialTheme.typography.labelMedium.copy(color = InkCharcoal, fontWeight = FontWeight.Bold),
-                        )
-                    }
-                    CurrencyPill(
-                        valueText = "%,d".format(profile.yarn),
-                        iconContent = { YarnIcon() },
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    SketchyCloseButton(onClick = onDismiss)
-                }
+            Text(
+                text = if (claimable.isEmpty()) "Nothing to claim yet" else "Claim all (+${claimable.sumOf { it.rewardYarn }} yarn)",
+                fontWeight = FontWeight.Bold,
+            )
+        }
 
-                Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(8.dp))
 
-                Button(
-                    onClick = { onClaim(claimable.map { it.id }) },
-                    enabled = claimable.isNotEmpty(),
-                    modifier = Modifier.fillMaxWidth().height(44.dp).testTag("claim_all_achievements"),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = GoldCompleted,
-                        contentColor = InkBlack,
-                        disabledContainerColor = ParchmentWarm,
-                        disabledContentColor = InkCharcoal,
-                    ),
-                    border = BorderStroke(2.dp, InkBlack),
-                ) {
-                    Text(
-                        text = if (claimable.isEmpty()) "Nothing to claim yet" else "Claim all (+${claimable.sumOf { it.rewardYarn }} yarn)",
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-
-                Spacer(Modifier.height(8.dp))
-
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(sorted, key = { it.id }) { def ->
-                        AchievementRow(def, profile, onClaim = { onClaim(listOf(def.id)) })
-                    }
-                }
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(sorted, key = { it.id }) { def ->
+                AchievementRow(def, profile, onClaim = { onClaim(listOf(def.id)) })
             }
         }
     }

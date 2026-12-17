@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.R
+import com.example.game.Achievements
 import com.example.game.CatCatalog
 import com.example.game.CatDef
 import com.example.game.CatSetDef
@@ -75,11 +76,12 @@ import com.example.ui.theme.MintRibbonActive
 import com.example.ui.theme.ParchmentCream
 import com.example.ui.theme.ParchmentWarm
 
-private enum class GrimoireTab { SETS, CATS }
+private enum class GrimoireTab { SETS, CATS, TROPHIES }
 
 @Composable
 fun GrimoireModal(
     profile: PlayerProfile,
+    onClaimAchievements: (List<String>) -> Unit,
     onDismiss: () -> Unit,
 ) {
     BackHandler { onDismiss() }
@@ -146,6 +148,12 @@ fun GrimoireModal(
                         onClick = { selectedTab = GrimoireTab.CATS },
                         modifier = Modifier.weight(1f).testTag("grimoire_tab_cats"),
                     )
+                    GrimoireBookmarkTab(
+                        label = if (Achievements.claimable(profile).isNotEmpty()) "Trophies •" else "Trophies",
+                        selected = selectedTab == GrimoireTab.TROPHIES,
+                        onClick = { selectedTab = GrimoireTab.TROPHIES },
+                        modifier = Modifier.weight(1f).testTag("grimoire_tab_trophies"),
+                    )
                 }
 
                 SketchyCloseButton(
@@ -203,6 +211,11 @@ fun GrimoireModal(
                         )
 
                         GrimoireTab.CATS -> CatsTabContent(discovered = discovered)
+
+                        GrimoireTab.TROPHIES -> AchievementsTabContent(
+                            profile = profile,
+                            onClaim = onClaimAchievements,
+                        )
                     }
                 }
             }

@@ -33,7 +33,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.CardGiftcard
-import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Home
@@ -134,7 +133,6 @@ fun NestScreen(
     val shuffle by viewModel.audioEngine.shuffleEnabled.collectAsStateWithLifecycle()
 
     var showGrimoire by remember { mutableStateOf(false) }
-    var showAchievements by remember { mutableStateOf(false) }
     var showDen by remember { mutableStateOf(false) }
     var bedSheetSlot by remember { mutableStateOf<Int?>(null) }
     var showCrateSheet by remember { mutableStateOf(false) }
@@ -267,7 +265,6 @@ fun NestScreen(
                         onOpenSettings = { showSettings = true },
                         onOpenGrimoire = { showGrimoire = true },
                         achievementReady = Achievements.claimable(profile).isNotEmpty(),
-                        onOpenAchievements = { showAchievements = true },
                         onOpenDen = {
                             viewModel.refreshSeasonRooms()
                             showDen = true
@@ -362,17 +359,10 @@ fun NestScreen(
                         }
                     }
 
-                    if (showAchievements) {
-                        AchievementsDialog(
-                            profile = profile,
-                            onClaim = { viewModel.claimAchievements(it) },
-                            onDismiss = { showAchievements = false },
-                        )
-                    }
-
                     if (showGrimoire) {
                         GrimoireModal(
                             profile = profile,
+                            onClaimAchievements = { viewModel.claimAchievements(it) },
                             onDismiss = { showGrimoire = false },
                         )
                     }
@@ -554,10 +544,12 @@ private fun WideHudButton(
     active: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    badge: Boolean = false,
 ) {
+  Box(modifier = modifier.height(44.dp)) {
     Surface(
         onClick = onClick,
-        modifier = modifier.height(44.dp),
+        modifier = Modifier.fillMaxSize(),
         shape = RoundedCornerShape(14.dp),
         color = if (active) VoidPurple else HudPillDark.copy(alpha = 0.92f),
         border = BorderStroke(2.dp, if (active) MintRibbonInactive else Color(0xFF5B534A)),
@@ -575,6 +567,17 @@ private fun WideHudButton(
             )
         }
     }
+    if (badge) {
+        Box(
+            modifier = Modifier
+                .size(13.dp)
+                .align(Alignment.TopEnd)
+                .clip(CircleShape)
+                .background(RarityCursed)
+                .border(1.5.dp, InkBlack, CircleShape)
+        )
+    }
+  }
 }
 
 /**
@@ -596,7 +599,6 @@ private fun RoomHud(
     onOpenSettings: () -> Unit,
     onOpenGrimoire: () -> Unit,
     achievementReady: Boolean,
-    onOpenAchievements: () -> Unit,
     onOpenDen: () -> Unit,
     onToggleSoup: () -> Unit,
 ) {
@@ -604,7 +606,7 @@ private fun RoomHud(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(start = 10.dp, end = 10.dp, top = 16.dp, bottom = 6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(
@@ -635,13 +637,6 @@ private fun RoomHud(
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                RoundHudButton(
-                    Icons.Default.EmojiEvents, "Achievements",
-                    if (achievementReady) GoldCompleted else MintRibbonInactive,
-                    onOpenAchievements,
-                    Modifier.testTag("achievements_button"),
-                    badge = achievementReady,
-                )
                 RoundHudButton(Icons.Default.ShoppingCart, "Shop", MintRibbonInactive, onOpenShop, Modifier.testTag("open_shop_button"))
                 RoundHudButton(
                     Icons.Default.CardGiftcard, "Daily treats",
@@ -696,7 +691,7 @@ private fun RoomHud(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            WideHudButton("GRIMOIRE", Icons.Default.Book, false, onOpenGrimoire, Modifier.weight(1f).testTag("open_grimoire_button"))
+            WideHudButton("GRIMOIRE", Icons.Default.Book, false, onOpenGrimoire, Modifier.weight(1f).testTag("open_grimoire_button"), badge = achievementReady)
             WideHudButton("THE DEN", Icons.Default.Home, false, onOpenDen, Modifier.weight(1f).testTag("open_room_button"))
             WideHudButton("SOUP", Icons.Default.LocalFireDepartment, soupModeActive, onToggleSoup, Modifier.weight(1f).testTag("soup_mode_button"))
         }
