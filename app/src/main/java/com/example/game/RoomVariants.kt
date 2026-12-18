@@ -57,7 +57,7 @@ object RoomVariants {
             wallId = "stucco", floorId = "terracotta", fx = "rays", decor = listOf("lamp", "cattree", "window")),
         RoomVariant("night", "Midnight Lair", 500L, "Stars, a shooting star and fireflies.",
             wallId = "starry", floorId = "dark", fx = "stars", decor = listOf("lamp", "bookshelf", "window")),
-        RoomVariant("neon", "Meow Arcade", 12L, "Glowing neon, a flickering sign and a circuit floor.",
+        RoomVariant("neon", "Meow Arcade", 12L, "A spinning disco ball, animated neon signs and a lit-up arcade.",
             premium = true, wallId = "grid", floorId = "circuit", fx = "neon", decor = listOf("arcade", "jukebox", "neonsign")),
         RoomVariant("winter", "Frosty Flat", 0L, "Icy walls and twinkling frost.",
             SeasonWindow("Winter (Dec - Feb)", 12, 1, 2, 28, "twinkle"),

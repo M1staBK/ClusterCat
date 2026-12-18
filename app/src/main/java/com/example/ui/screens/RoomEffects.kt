@@ -17,6 +17,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
@@ -33,6 +34,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
@@ -194,6 +196,13 @@ internal fun RoomLayers(
             if (id == 0) null else s to ImageBitmap.imageResource(context.resources, id)
         }
     }
+    // neon room: the lit parts of the painted signs and arcade, cut out so they can be animated
+    val neonBits = remember(roomId) {
+        if (roomId != "neon") emptyMap<String, ImageBitmap>() else NEON_PIECES.mapNotNull { (name, piece) ->
+            val id = context.resources.getIdentifier(piece.res, "drawable", context.packageName)
+            if (id == 0) null else name to ImageBitmap.imageResource(context.resources, id)
+        }.toMap()
+    }
     val bmp = bitmap
     val back = backdrop
     Canvas(modifier = modifier.fillMaxSize()) {
@@ -254,6 +263,7 @@ internal fun RoomLayers(
                 )
             }
             drawFlap(flapSprite, FLAP_BOX[roomId], voidOpen, voidHot, clock, ox, oy, sx, sy)
+            if (neonBits.isNotEmpty()) drawNeonPieces(neonBits, clock, ox, oy, sx, sy)
         }
         translate(offX, offY) {
             scale(zoom, Offset.Zero) {
@@ -398,19 +408,237 @@ private fun DrawScope.fxStars(t: Float) {
     // moon light on the floor
 }
 
+// ------------------------------------------------------------------ the neon room: disco + arcade
+
+/** A lit part of the painted room: the picture of just its glowing pixels, and where it sits (image pixels). */
+private class NeonPiece(val res: String, val x: Float, val y: Float)
+
+private val NEON_PIECES = mapOf(
+    "sign" to NeonPiece("glow_neon_sign", 470f, 625f),
+    "catyel" to NeonPiece("glow_neon_catyel", 730f, 715f),
+    "catcyan" to NeonPiece("glow_neon_catcyan", 640f, 775f),
+    "side" to NeonPiece("glow_neon_side", 905f, 565f),
+    "strip" to NeonPiece("glow_neon_strip", 0f, 535f),
+    "screen0" to NeonPiece("glow_neon_screen0", 895f, 765f),
+    "screen1" to NeonPiece("glow_neon_screen1", 960f, 700f),
+    "screen2" to NeonPiece("glow_neon_screen2", 960f, 785f),
+    "screen3" to NeonPiece("glow_neon_screen3", 888f, 703f),
+)
+
+private val NEON_PINK = Color(0xFFFF4FD8)
+private val NEON_CYAN = Color(0xFF3DE1FF)
+private val NEON_YELLOW = Color(0xFFFFE34D)
+private val NEON_VIOLET = Color(0xFFA06BFF)
+private val NEON_GREEN = Color(0xFF55FF9A)
+private val NEON_DARK = Color(0xFF1B1745)
+private val DISCO = listOf(NEON_PINK, NEON_CYAN, NEON_YELLOW, NEON_VIOLET, NEON_GREEN)
+
+private fun discoColor(i: Int): Color = DISCO[((i % DISCO.size) + DISCO.size) % DISCO.size]
+
+/** Slides smoothly through [DISCO] once every [period] seconds (period must divide 60). */
+private fun discoBlend(t: Float, period: Float, offset: Float = 0f): Color {
+    val w = loop(t, period, offset) * DISCO.size
+    val i = w.toInt()
+    val f = w - i
+    return lerp(discoColor(i), discoColor(i + 1), f * f * (3f - 2f * f))
+}
+
+/** 0..1..0 triangle wave, one lap per unit of [u]. */
+private fun tri(u: Float): Float {
+    val v = u - kotlin.math.floor(u)
+    return kotlin.math.abs(v * 2f - 1f)
+}
+
+/** How dark a sign is right now (0 lit, 1 dark): some signs flicker like worn neon, the cats take turns. */
+private fun neonDim(name: String, t: Float): Float = when (name) {
+    "sign" -> {
+        val p = loop(t, 10f)
+        if (p in 0.50f..0.52f || p in 0.54f..0.56f || p in 0.60f..0.64f) 0.85f else 0f
+    }
+    "side" -> {
+        val p = loop(t, 12f)
+        if (p in 0.25f..0.27f || p in 0.29f..0.33f) 0.85f else 0f
+    }
+    "catyel" -> { val s = 0.5f + 0.5f * wave(t, 4f); (1f - s) * (1f - s) * 0.8f }
+    "catcyan" -> { val s = 0.5f + 0.5f * wave(t, 4f); s * s * 0.8f }
+    else -> 0f
+}
+
+private fun DrawScope.drawNeonPieces(bits: Map<String, ImageBitmap>, t: Float, ox: Float, oy: Float, sx: Float, sy: Float) {
+    /** Draws a piece on top of the painting. [clip] = left, top, right, bottom inside the piece (image pixels). */
+    fun sprite(name: String, tint: Color?, alpha: Float, clip: FloatArray? = null) {
+        val img = bits[name] ?: return
+        val piece = NEON_PIECES.getValue(name)
+        if (alpha <= 0.01f) return
+        val x = ox + piece.x * sx
+        val y = oy + piece.y * sy
+        val w = img.width * sx
+        val h = img.height * sy
+        val paint = {
+            drawImage(
+                image = img,
+                dstOffset = IntOffset(x.roundToInt(), y.roundToInt()),
+                dstSize = IntSize(w.roundToInt() + 1, h.roundToInt() + 1),
+                alpha = alpha.coerceIn(0f, 1f),
+                colorFilter = tint?.let { ColorFilter.tint(it, BlendMode.SrcIn) },
+                filterQuality = FilterQuality.Medium,
+            )
+        }
+        if (clip == null) paint() else clipRect(x + clip[0] * sx, y + clip[1] * sy, x + clip[2] * sx, y + clip[3] * sy) { paint() }
+    }
+
+    // the long tube along the ceiling: slow colour drift, and a bright pulse running along it
+    sprite("strip", lerp(NEON_PINK, NEON_CYAN, 0.5f + 0.5f * wave(t, 10f)), 0.40f)
+    run {
+        val c = -80f + loop(t, 4f) * 1160f
+        sprite("strip", Color(0xFFFFF0FF), 0.85f, floatArrayOf(c - 60f, 0f, c + 60f, 70f))
+    }
+
+    // MEOW ARCADE: worn-out neon flicker, and a light that runs through the tubes
+    val signDim = neonDim("sign", t)
+    sprite("sign", NEON_DARK, signDim)
+    if (signDim == 0f) {
+        sprite("sign", NEON_CYAN, 0.25f + 0.2f * (0.5f + 0.5f * wave(t, 4f)))
+        val c = -40f + loop(t, 6f) * 340f
+        sprite("sign", Color(0xFFEFFFFF), 0.9f, floatArrayOf(c - 26f, 0f, c + 26f, 150f))
+    }
+
+    // the two cats take turns to light up
+    sprite("catyel", NEON_DARK, neonDim("catyel", t))
+    sprite("catcyan", NEON_DARK, neonDim("catcyan", t))
+
+    // the big NEON sign on the right changes colour and sputters now and then
+    val sideDim = neonDim("side", t)
+    sprite("side", NEON_DARK, sideDim)
+    if (sideDim == 0f) sprite("side", discoBlend(t, 12f), 0.65f)
+
+    // arcade cabinets: attract mode, colours step every second, a scan bar and a tiny game of pong
+    val step = t.toInt()
+    val screenColors = listOf(NEON_CYAN, NEON_PINK, NEON_YELLOW, NEON_GREEN)
+    sprite("screen0", screenColors[step % 4], 0.60f)
+    run {
+        val barY = loop(t, 2f) * 55f
+        sprite("screen0", Color.White, 0.55f, floatArrayOf(0f, barY, 45f, barY + 5f))
+    }
+    sprite("screen1", discoBlend(t, 6f, 0.3f), 0.45f)
+    sprite("screen2", screenColors[(step / 2 + 1) % 4], 0.55f)
+    sprite("screen3", if ((t * 2f).toInt() % 2 == 0) NEON_YELLOW else NEON_PINK, 0.55f)
+    run {
+        // pong on the second cabinet (screen2 is at 960,785, 48 x 65 pixels)
+        val px = ox + 960f * sx
+        val py = oy + 785f * sy
+        val bx = 6f + tri(t / 3f) * 34f
+        val by = 6f + tri(t / 5f) * 52f
+        val white = Color.White
+        drawRect(white, Offset(px + bx * sx, py + by * sy), Size(4f * sx, 4f * sy), 0.95f)
+        drawRect(white, Offset(px + 3f * sx, py + (by - 5f).coerceIn(2f, 48f) * sy), Size(3f * sx, 14f * sy), 0.9f)
+        drawRect(white, Offset(px + 42f * sx, py + (by - 8f).coerceIn(2f, 48f) * sy), Size(3f * sx, 14f * sy), 0.9f)
+    }
+}
+
 private fun DrawScope.fxNeon(t: Float) {
-    // a scan line slowly sweeps down the wall, floor traces pulse
-    val p = loop(t, 6f)
-    val y = -40f + p * (WALL_BOTTOM + 40f)
-    drawRect(Color(0xFF3DE1FF), Offset(-20f, y - 8f), Size(RW + 40f, 16f), 0.06f)
-    drawLine(Color(0xFF3DE1FF), Offset(-20f, y), Offset(RW + 20f, y), 2f, StrokeCap.Butt, null, 0.35f)
-    val pulse = 0.5f + 0.5f * wave(t, 4f)
-    // data sparks running along the floor lines
-    for (i in 0 until 8) {
-        val q = loop(t, if (i % 2 == 0) 10f else 12f, noise(i, 31))
-        val yy = WALL_BOTTOM + 90f + noise(i, 32) * 600f
-        val x = -20f + q * (RW + 40f)
-        glow(x, yy, 18f, Color(0xFF3DE1FF), 0.8f)
+    val beat = (0.5f + 0.5f * wave(t, 0.5f)).let { it * it }
+
+    // the whole room slowly changes colour, and breathes with the music
+    drawRect(discoBlend(t, 20f), Offset.Zero, Size(RW, RH), 0.045f + 0.035f * beat)
+
+    // light the signs and the arcade throw on the wall and floor (room units = image pixels x 2/3)
+    glow(400f, 467f, 190f, NEON_CYAN, 0.22f * (1f - neonDim("sign", t)) * (0.8f + 0.2f * wave(t, 4f)))
+    glow(637f, 413f, 130f, discoBlend(t, 12f), 0.22f * (1f - neonDim("side", t)))
+    glow(523f, 507f, 70f, NEON_YELLOW, 0.20f * (1f - neonDim("catyel", t)))
+    glow(457f, 553f, 70f, NEON_CYAN, 0.20f * (1f - neonDim("catcyan", t)))
+    glow(612f, 640f, 120f, discoBlend(t, 4f), 0.14f + 0.05f * beat)
+
+    // coloured light spots drifting over the walls and floor
+    for (i in 0 until 26) {
+        val onWall = i % 3 != 0
+        val p = loop(t, when (i % 3) { 0 -> 60f; 1 -> 30f; else -> 20f }, noise(i, 71))
+        val x = if (i % 2 == 0) p * RW else (1f - p) * RW
+        val y = if (onWall) 300f + noise(i, 72) * 320f else 650f + noise(i, 72) * 680f
+        val rad = 9f + noise(i, 73) * 14f
+        val h = rad * (if (onWall) 2f else 1.1f)
+        val fade = sin(p * PI.toFloat())
+        val col = lerp(discoColor(i), discoColor(i + 2), 0.5f + 0.5f * wave(t, 12f, noise(i, 74)))
+        val a = (0.16f + 0.16f * (0.5f + 0.5f * wave(t, 2f, noise(i, 75)))) * fade
+        drawOval(col, Offset(x - rad, y - h / 2f), Size(rad * 2f, h), a)
+        drawOval(Color.White, Offset(x - rad * 0.45f, y - h * 0.22f), Size(rad * 0.9f, h * 0.44f), a * 0.55f)
+    }
+
+    // the disco ball hangs from the ceiling in the middle of the room
+    val cx = 336f
+    val cy = 372f
+    val r = 38f
+    val ink = Color(0xFF140C26)
+
+    // beams of light sweeping out of the ball
+    for (k in 0 until 5) {
+        val sweep = sin((t / 12f + k * 0.2f) * TAU) * 0.85f
+        val ang = PI.toFloat() / 2f + sweep + (k - 2) * 0.35f
+        val col = lerp(discoColor(k), discoColor(k + 1), 0.5f + 0.5f * wave(t, 10f, k * 0.2f))
+        for ((half, a) in listOf(0.075f to 0.10f, 0.032f to 0.10f)) {
+            val beam = Path().apply {
+                moveTo(cx, cy)
+                lineTo(cx + 1400f * cos(ang - half), cy + 1400f * sin(ang - half))
+                lineTo(cx + 1400f * cos(ang + half), cy + 1400f * sin(ang + half))
+                close()
+            }
+            drawPath(beam, col, a)
+        }
+    }
+
+    glow(cx, cy, r * 2.7f, Color(0xFFFFB8F2), 0.25f + 0.10f * beat)
+
+    // the cord and the cap it hangs from
+    drawLine(ink, Offset(cx, -30f), Offset(cx, cy - r), 3f, StrokeCap.Round, null, 1f)
+    drawRect(ink, Offset(cx - 9f, cy - r - 8f), Size(18f, 10f), 1f)
+
+    // the ball: dark core, then rows of little mirrors that turn with the ball
+    drawCircle(Color(0xFF2A1F5C), r, Offset(cx, cy), 1f)
+    val rot = t / 10f * TAU
+    val tones = listOf(Color(0xFF8FD8FF), Color(0xFFFF9BEA), Color(0xFFC8B0FF), Color(0xFFFFFFFF))
+    val bands = 8
+    val cols = 12
+    val dLon = TAU / cols
+    val ballShape = Path().apply { addOval(androidx.compose.ui.geometry.Rect(cx - r, cy - r, cx + r, cy + r)) }
+    clipPath(ballShape) {
+    for (j in 0 until bands) {
+        val lat0 = -PI.toFloat() / 2f + j * PI.toFloat() / bands
+        val lat1 = lat0 + PI.toFloat() / bands
+        val latC = (lat0 + lat1) / 2f
+        val yc = cy - r * sin(latC)
+        val hh = r * (sin(lat1) - sin(lat0)) * 0.86f
+        for (i in 0 until cols) {
+            val th = rot + i * dLon
+            val facing = cos(th)
+            if (facing < 0.08f) continue
+            val xc = cx + r * cos(latC) * sin(th)
+            val ww = r * cos(latC) * 2f * facing * sin(dLon / 2f) * 0.86f
+            val tone = tones[(noise(i, j, 5) * 4f).toInt().coerceIn(0, 3)]
+            val lit = 0.35f + 0.65f * (0.5f + 0.5f * cos(th - 0.9f))
+            var c = lerp(Color(0xFF3A2D78), tone, lit)
+            val flash = (0.5f + 0.5f * wave(t, 2f, noise(i, j, 9))).let { it * it * it * it * it * it }
+            c = lerp(c, Color.White, flash)
+            drawRect(c, Offset(xc - ww / 2f, yc - hh / 2f), Size(ww, hh), 1f)
+            drawRect(ink, Offset(xc - ww / 2f, yc - hh / 2f), Size(ww, hh), 0.55f, Stroke(1f))
+        }
+    }
+    }
+    drawCircle(ink, r, Offset(cx, cy), 1f, Stroke(3.6f))
+    drawCircle(Color.White, 3.2f, Offset(cx - r * 0.5f, cy - r * 0.52f), 0.85f)
+
+    // twinkles around the ball
+    val spark = listOf(
+        Triple(-1.55f, -0.85f, NEON_CYAN), Triple(1.6f, -0.6f, NEON_PINK), Triple(-1.9f, 0.55f, Color.White),
+        Triple(1.45f, 0.95f, NEON_YELLOW), Triple(0.15f, 1.7f, Color.White),
+    )
+    spark.forEachIndexed { n, (dx, dy, c) ->
+        val a = (0.5f + 0.5f * wave(t, if (n % 2 == 0) 2f else 3f, n * 0.2f)).let { it * it }
+        val x = cx + dx * r
+        val y = cy + dy * r
+        val len = 4f + 8f * a
+        drawLine(c, Offset(x - len, y), Offset(x + len, y), 2f, StrokeCap.Round, null, a)
+        drawLine(c, Offset(x, y - len), Offset(x, y + len), 2f, StrokeCap.Round, null, a)
+        drawCircle(Color.White, 1.8f, Offset(x, y), a)
     }
 }
 
