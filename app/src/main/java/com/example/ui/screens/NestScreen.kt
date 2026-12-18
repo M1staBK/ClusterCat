@@ -121,6 +121,13 @@ fun NestScreen(
     val nextLayAtMs by viewModel.nextLayAtMs.collectAsStateWithLifecycle()
     val hatchCelebration by viewModel.hatchCelebration.collectAsStateWithLifecycle()
     val statusBanner by viewModel.statusBanner.collectAsStateWithLifecycle()
+    // messages (bought something, cat went through the flap, ...) fade away after 2 seconds
+    androidx.compose.runtime.LaunchedEffect(statusBanner) {
+        if (statusBanner != null) {
+            kotlinx.coroutines.delay(2000L)
+            viewModel.dismissBanner()
+        }
+    }
     val soupModeActive by viewModel.soupModeActive.collectAsStateWithLifecycle()
     val soupSelectedIds by viewModel.soupSelectedIds.collectAsStateWithLifecycle()
     val breedFirst by viewModel.breedFirst.collectAsStateWithLifecycle()
@@ -421,6 +428,7 @@ fun NestScreen(
                             profile = profile,
                             onBuyEgg = { viewModel.buyEgg(it) },
                             onBuyTonic = { viewModel.buyTonic() },
+                            onExchange = { viewModel.exchangeYarn(it) },
                             onBuyRoom = { viewModel.selectRoom(it) },
                             onDismiss = { showShop = false },
                         )
@@ -452,6 +460,7 @@ fun NestScreen(
                             onToggleShuffle = { viewModel.audioEngine.setShuffle(!shuffle) },
                             onToggleMusic = { viewModel.audioEngine.setMusicEnabled(!musicEnabled) },
                             onToggleSfx = { viewModel.audioEngine.setSfxEnabled(!sfxEnabled) },
+                            onRedeem = { code, done -> viewModel.redeemCode(code, done) },
                             onDismiss = { showSettings = false },
                         )
                     }

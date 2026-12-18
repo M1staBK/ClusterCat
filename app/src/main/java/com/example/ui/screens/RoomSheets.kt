@@ -12,6 +12,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -25,12 +28,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -41,7 +46,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -53,6 +61,7 @@ import com.example.game.Progression
 import com.example.game.RoomStyles
 import com.example.game.RoomVariant
 import com.example.game.RoomVariants
+import com.example.game.YarnExchange
 import com.example.ui.components.CatSprite
 import com.example.ui.components.SketchyCard
 import com.example.ui.components.SketchyCloseButton
@@ -432,6 +441,7 @@ internal fun ShopSheet(
     profile: PlayerProfile,
     onBuyEgg: (String) -> Unit,
     onBuyTonic: () -> Unit,
+    onExchange: (Long) -> Unit,
     onBuyRoom: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -451,6 +461,14 @@ internal fun ShopSheet(
                 "Next breeding: 40% chance per part to mutate into a set neither parent has. You own ${profile.tonics}.",
                 3L, true, profile, onClick = onBuyTonic,
             )
+            Text("Trade yarn for fish bones", style = MaterialTheme.typography.labelLarge.copy(color = InkBlack, fontWeight = FontWeight.Bold))
+            for (yarn in listOf(1L, 5L, 10L)) {
+                ShopRow(
+                    "%,d fish bones".format(yarn * YarnExchange.BONES_PER_YARN),
+                    "$yarn yarn at ${YarnExchange.BONES_PER_YARN} bones each. A little is lost in the swap.",
+                    yarn, true, profile, onClick = { onExchange(yarn) },
+                )
+            }
             Text("Rooms", style = MaterialTheme.typography.labelLarge.copy(color = InkBlack, fontWeight = FontWeight.Bold))
             for (room in RoomVariants.all) {
                 if (room.season != null || room.cost == 0L) continue
@@ -526,13 +544,17 @@ internal fun SettingsDialog(
     onToggleShuffle: () -> Unit,
     onToggleMusic: () -> Unit,
     onToggleSfx: () -> Unit,
+    onRedeem: (String, (String) -> Unit) -> Unit,
     onDismiss: () -> Unit,
 ) {
     BackHandler { onDismiss() }
+    var code by remember { mutableStateOf("") }
+    var codeMessage by remember { mutableStateOf("") }
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black.copy(alpha = 0.6f))
+            .imePadding()
             .clickable(onClick = onDismiss)
             .padding(16.dp),
         contentAlignment = Alignment.Center,
@@ -543,7 +565,10 @@ internal fun SettingsDialog(
             cornerRadius = 22.dp,
             shadowOffset = 5.dp,
         ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -609,6 +634,35 @@ internal fun SettingsDialog(
                 ) {
                     Text("Sound effects", style = MaterialTheme.typography.titleSmall.copy(color = InkBlack, fontWeight = FontWeight.Bold))
                     Switch(checked = sfxEnabled, onCheckedChange = { onToggleSfx() })
+                }
+                Text("Redeem code", style = MaterialTheme.typography.labelLarge.copy(color = InkBlack, fontWeight = FontWeight.Bold))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedTextField(
+                        value = code,
+                        onValueChange = { code = it.take(24); codeMessage = "" },
+                        modifier = Modifier.weight(1f).testTag("redeem_code_field"),
+                        singleLine = true,
+                        placeholder = { Text("Enter a code") },
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = {
+                            onRedeem(code) { codeMessage = it }
+                        }),
+                    )
+                    Button(
+                        onClick = { onRedeem(code) { codeMessage = it } },
+                        enabled = code.isNotBlank(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = GoldCompleted, contentColor = InkBlack),
+                        border = BorderStroke(2.dp, InkBlack),
+                        modifier = Modifier.testTag("redeem_code_button"),
+                    ) { Text("Redeem", fontWeight = FontWeight.Bold) }
+                }
+                if (codeMessage.isNotEmpty()) {
+                    Text(codeMessage, style = MaterialTheme.typography.labelMedium.copy(color = InkBlack, fontWeight = FontWeight.Bold))
                 }
                 Text(
                     "Your game is saved on this device.",

@@ -10,11 +10,14 @@ import com.example.game.CatEntity
 import com.example.game.CatGenetics
 import com.example.game.EggEntity
 import com.example.game.MutationRarity
+import com.example.game.CodeReward
 import com.example.game.PlayerProfile
 import com.example.game.Progression
 import com.example.game.RoomStyles
+import com.example.game.RedeemCodes
 import com.example.game.RoomVariants
 import com.example.game.SetTiers
+import com.example.game.YarnExchange
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -623,6 +626,34 @@ class GameRepository(context: Context) {
         }
     }
 
+    /** Pays a redeem code's reward. A code works once per save. */
+    suspend fun redeemCode(code: String): Result<CodeReward> = mutate {
+        val p = currentProfile()
+        val key = RedeemCodes.normalize(code)
+        check(key.isNotEmpty()) { "Type a code first" }
+        val reward = RedeemCodes.find(key) ?: error("That code does not work")
+        check(key !in p.redeemedCodes) { "You already used that code" }
+        profileFlow.value = p.copy(
+            yarn = (p.yarn + reward.yarn).coerceAtMost(1_000_000L),
+            whiskers = (p.whiskers + reward.whiskers).coerceAtMost(100_000_000L),
+            redeemedCodes = p.redeemedCodes + key,
+        )
+        reward
+    }
+
+    /** Swaps yarn for fish bones at [YarnExchange.BONES_PER_YARN]. Returns the bones received. */
+    suspend fun exchangeYarn(yarn: Long): Result<Long> = mutate {
+        val p = currentProfile()
+        require(yarn > 0L) { "Pick an amount" }
+        require(p.yarn >= yarn) { "Need $yarn yarn" }
+        val bones = yarn * YarnExchange.BONES_PER_YARN
+        profileFlow.value = p.copy(
+            yarn = p.yarn - yarn,
+            whiskers = (p.whiskers + bones).coerceAtMost(100_000_000L),
+        )
+        bones
+    }
+
     /** Claims the yarn of achievements that are done and not yet collected. Returns the yarn paid. */
     suspend fun claimAchievements(ids: List<String>): Result<Long> = mutate {
         val p = currentProfile()
@@ -684,6 +715,7 @@ private fun PlayerProfile.toJson() = JSONObject().apply {
     put("discoveredGildedIds", JSONArray(discoveredGildedIds))
     put("claimedAchievements", JSONArray(claimedAchievements))
     put("totalBred", totalBred)
+    put("redeemedCodes", JSONArray(redeemedCodes))
     put("roomId", roomId)
     put("unlockedRooms", JSONArray(unlockedRooms))
     put("wallId", wallId)
@@ -718,6 +750,7 @@ private fun JSONObject.toProfile(): PlayerProfile {
         claimedAchievements = optJSONArray("claimedAchievements").toStringList()
             .filter { Achievements.find(it) != null },
         totalBred = optInt("totalBred", d.totalBred),
+        redeemedCodes = optJSONArray("redeemedCodes").toStringList(),
         roomId = optString("roomId", d.roomId).let { id -> if (RoomVariants.all.any { it.id == id }) id else d.roomId },
         unlockedRooms = optJSONArray("unlockedRooms").toStringList(),
         wallId = optString("wallId", "").let { if (RoomStyles.wall(it) != null) it else "" },

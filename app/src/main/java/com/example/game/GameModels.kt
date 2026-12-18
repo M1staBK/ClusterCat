@@ -25,6 +25,8 @@ data class PlayerProfile(
     val claimedAchievements: List<String> = emptyList(),
     /** How many eggs were bred (for achievements). */
     val totalBred: Int = 0,
+    /** Redeem codes already used on this save (each works once). */
+    val redeemedCodes: List<String> = emptyList(),
     // ---- lobby room look
     /** Which room variant is on screen (see [RoomVariants]). */
     val roomId: String = RoomVariants.DEFAULT_ID,

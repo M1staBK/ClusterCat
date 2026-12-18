@@ -568,14 +568,15 @@ private fun DrawScope.fxNeon(t: Float) {
     val cx = 336f
     val cy = 372f
     val r = 38f
-    val ink = Color(0xFF140C26)
+    // soft dark violet like the outlines of the painted room, not pure black
+    val ink = Color(0xFF241A45)
 
     // beams of light sweeping out of the ball
     for (k in 0 until 5) {
         val sweep = sin((t / 12f + k * 0.2f) * TAU) * 0.85f
         val ang = PI.toFloat() / 2f + sweep + (k - 2) * 0.35f
         val col = lerp(discoColor(k), discoColor(k + 1), 0.5f + 0.5f * wave(t, 10f, k * 0.2f))
-        for ((half, a) in listOf(0.075f to 0.10f, 0.032f to 0.10f)) {
+        for ((half, a) in listOf(0.075f to 0.09f, 0.032f to 0.08f)) {
             val beam = Path().apply {
                 moveTo(cx, cy)
                 lineTo(cx + 1400f * cos(ang - half), cy + 1400f * sin(ang - half))
@@ -586,59 +587,70 @@ private fun DrawScope.fxNeon(t: Float) {
         }
     }
 
-    glow(cx, cy, r * 2.7f, Color(0xFFFFB8F2), 0.25f + 0.10f * beat)
+    glow(cx, cy, r * 2.6f, Color(0xFFE79BE0), 0.18f + 0.07f * beat)
 
     // the cord and the cap it hangs from
-    drawLine(ink, Offset(cx, -30f), Offset(cx, cy - r), 3f, StrokeCap.Round, null, 1f)
-    drawRect(ink, Offset(cx - 9f, cy - r - 8f), Size(18f, 10f), 1f)
+    drawLine(ink, Offset(cx, -30f), Offset(cx, cy - r), 2.6f, StrokeCap.Round, null, 0.95f)
+    drawRect(ink, Offset(cx - 8f, cy - r - 7f), Size(16f, 9f), 0.95f)
 
-    // the ball: dark core, then rows of little mirrors that turn with the ball
-    drawCircle(Color(0xFF2A1F5C), r, Offset(cx, cy), 1f)
+    // the ball: a muted dark core, then rows of little mirrors that turn with the ball
+    drawCircle(Color(0xFF30265E), r, Offset(cx, cy), 1f)
     val rot = t / 10f * TAU
-    val tones = listOf(Color(0xFF8FD8FF), Color(0xFFFF9BEA), Color(0xFFC8B0FF), Color(0xFFFFFFFF))
+    val tones = listOf(Color(0xFF7FA9DD), Color(0xFFCF86C4), Color(0xFFA08CD8), Color(0xFFB9B2E6))
+    val dark = Color(0xFF2A2158)
     val bands = 8
     val cols = 12
     val dLon = TAU / cols
     val ballShape = Path().apply { addOval(androidx.compose.ui.geometry.Rect(cx - r, cy - r, cx + r, cy + r)) }
     clipPath(ballShape) {
-    for (j in 0 until bands) {
-        val lat0 = -PI.toFloat() / 2f + j * PI.toFloat() / bands
-        val lat1 = lat0 + PI.toFloat() / bands
-        val latC = (lat0 + lat1) / 2f
-        val yc = cy - r * sin(latC)
-        val hh = r * (sin(lat1) - sin(lat0)) * 0.86f
-        for (i in 0 until cols) {
-            val th = rot + i * dLon
-            val facing = cos(th)
-            if (facing < 0.08f) continue
-            val xc = cx + r * cos(latC) * sin(th)
-            val ww = r * cos(latC) * 2f * facing * sin(dLon / 2f) * 0.86f
-            val tone = tones[(noise(i, j, 5) * 4f).toInt().coerceIn(0, 3)]
-            val lit = 0.35f + 0.65f * (0.5f + 0.5f * cos(th - 0.9f))
-            var c = lerp(Color(0xFF3A2D78), tone, lit)
-            val flash = (0.5f + 0.5f * wave(t, 2f, noise(i, j, 9))).let { it * it * it * it * it * it }
-            c = lerp(c, Color.White, flash)
-            drawRect(c, Offset(xc - ww / 2f, yc - hh / 2f), Size(ww, hh), 1f)
-            drawRect(ink, Offset(xc - ww / 2f, yc - hh / 2f), Size(ww, hh), 0.55f, Stroke(1f))
+        for (j in 0 until bands) {
+            val lat0 = -PI.toFloat() / 2f + j * PI.toFloat() / bands
+            val lat1 = lat0 + PI.toFloat() / bands
+            val latC = (lat0 + lat1) / 2f
+            val yc = cy - r * sin(latC)
+            val hh = r * (sin(lat1) - sin(lat0)) * 0.9f
+            for (i in 0 until cols) {
+                val th = rot + i * dLon
+                val facing = cos(th)
+                if (facing < 0.08f) continue
+                val xc = cx + r * cos(latC) * sin(th)
+                val ww = r * cos(latC) * 2f * facing * sin(dLon / 2f) * 0.9f
+                val tone = tones[(noise(i, j, 5) * 4f).toInt().coerceIn(0, 3)]
+                val lit = 0.22f + 0.55f * (0.5f + 0.5f * cos(th - 0.9f))
+                var c = lerp(dark, tone, lit)
+                val flash = (0.5f + 0.5f * wave(t, 2f, noise(i, j, 9))).let { it * it * it * it * it * it }
+                c = lerp(c, Color(0xFFE9DEFF), flash * 0.5f)
+                drawRect(c, Offset(xc - ww / 2f, yc - hh / 2f), Size(ww, hh), 1f)
+                // faint seams between the mirrors instead of hard black lines
+                drawRect(dark, Offset(xc - ww / 2f, yc - hh / 2f), Size(ww, hh), 0.35f, Stroke(0.9f))
+            }
         }
+        // a soft shadow on the lower right, so the ball looks round and painted rather than flat
+        drawCircle(
+            brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                listOf(Color.Transparent, Color(0xFF1B1238).copy(alpha = 0.55f)),
+                center = Offset(cx - r * 0.35f, cy - r * 0.4f),
+                radius = r * 1.6f,
+            ),
+            radius = r, center = Offset(cx, cy),
+        )
     }
-    }
-    drawCircle(ink, r, Offset(cx, cy), 1f, Stroke(3.6f))
-    drawCircle(Color.White, 3.2f, Offset(cx - r * 0.5f, cy - r * 0.52f), 0.85f)
+    drawCircle(ink, r, Offset(cx, cy), 0.95f, Stroke(3f))
+    glow(cx - r * 0.45f, cy - r * 0.5f, 9f, Color(0xFFFFD6F6), 0.55f)
 
     // twinkles around the ball
     val spark = listOf(
-        Triple(-1.55f, -0.85f, NEON_CYAN), Triple(1.6f, -0.6f, NEON_PINK), Triple(-1.9f, 0.55f, Color.White),
-        Triple(1.45f, 0.95f, NEON_YELLOW), Triple(0.15f, 1.7f, Color.White),
+        Triple(-1.55f, -0.85f, NEON_CYAN), Triple(1.6f, -0.6f, NEON_PINK), Triple(-1.9f, 0.55f, Color(0xFFFFE6FA)),
+        Triple(1.45f, 0.95f, NEON_YELLOW), Triple(0.15f, 1.7f, Color(0xFFFFE6FA)),
     )
     spark.forEachIndexed { n, (dx, dy, c) ->
-        val a = (0.5f + 0.5f * wave(t, if (n % 2 == 0) 2f else 3f, n * 0.2f)).let { it * it }
+        val a = (0.5f + 0.5f * wave(t, if (n % 2 == 0) 2f else 3f, n * 0.2f)).let { it * it } * 0.8f
         val x = cx + dx * r
         val y = cy + dy * r
-        val len = 4f + 8f * a
-        drawLine(c, Offset(x - len, y), Offset(x + len, y), 2f, StrokeCap.Round, null, a)
-        drawLine(c, Offset(x, y - len), Offset(x, y + len), 2f, StrokeCap.Round, null, a)
-        drawCircle(Color.White, 1.8f, Offset(x, y), a)
+        val len = 3f + 6f * a
+        drawLine(c, Offset(x - len, y), Offset(x + len, y), 1.8f, StrokeCap.Round, null, a)
+        drawLine(c, Offset(x, y - len), Offset(x, y + len), 1.8f, StrokeCap.Round, null, a)
+        glow(x, y, 7f, c, a * 0.7f)
     }
 }
 

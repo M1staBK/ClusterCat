@@ -365,6 +365,36 @@ class GameViewModel(
         }
     }
 
+    /** Tries a redeem code. [onResult] gets the message to show (the same text also goes to the banner). */
+    fun redeemCode(code: String, onResult: (String) -> Unit = {}) {
+        viewModelScope.launch {
+            repository.redeemCode(code)
+                .onSuccess { r ->
+                    audioEngine.playRewardChime()
+                    val msg = "Code redeemed: +${r.yarn} yarn and +${"%,d".format(r.whiskers)} fish bones!"
+                    _statusBanner.value = msg
+                    onResult(msg)
+                }
+                .onFailure {
+                    val msg = it.message ?: "That code does not work"
+                    _statusBanner.value = msg
+                    onResult(msg)
+                }
+        }
+    }
+
+    /** Trades [yarn] yarn for fish bones. */
+    fun exchangeYarn(yarn: Long) {
+        viewModelScope.launch {
+            repository.exchangeYarn(yarn)
+                .onSuccess { bones ->
+                    audioEngine.playRewardChime()
+                    _statusBanner.value = "Traded $yarn yarn for ${"%,d".format(bones)} fish bones."
+                }
+                .onFailure { _statusBanner.value = it.message ?: "Could not trade" }
+        }
+    }
+
     fun buyTonic() {
         viewModelScope.launch {
             repository.buyTonic(TONIC_PRICE_YARN)
